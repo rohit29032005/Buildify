@@ -21,17 +21,18 @@ export default {
     },
   },
   providers: [
+    // Dashboard-pasted credentials can contain accidental surrounding whitespace.
     GitHub({
-      clientId: process.env.AUTH_GITHUB_ID,
-      clientSecret: process.env.AUTH_GITHUB_SECRET,
+      clientId: process.env.AUTH_GITHUB_ID?.trim(),
+      clientSecret: process.env.AUTH_GITHUB_SECRET?.trim(),
       userinfo: {
         url: "https://api.github.com/user",
         request: ({ tokens }: { tokens: { access_token?: string } }) => getVerifiedGitHubProfile(tokens.access_token),
       },
     }),
     Google({
-      clientId: process.env.AUTH_GOOGLE_ID,
-      clientSecret: process.env.AUTH_GOOGLE_SECRET,
+      clientId: process.env.AUTH_GOOGLE_ID?.trim(),
+      clientSecret: process.env.AUTH_GOOGLE_SECRET?.trim(),
     }),
   ],
 } satisfies NextAuthConfig;
