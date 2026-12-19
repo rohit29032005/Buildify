@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { format, parseISO } from "date-fns";
+import { format } from "date-fns";
 import type { Project } from "../types";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -42,14 +42,15 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import Link from "next/link";
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { withDeadline } from "@/lib/deadline";
+import { avatarSource } from "@/lib/avatar-source";
 import {
   MoreHorizontal,
   Edit3,
   Trash2,
   ExternalLink,
   Copy,
-  Download,
   Eye,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -62,7 +63,7 @@ interface ProjectTableProps {
     data: { title: string; description: string }
   ) => Promise<void>;
   onDeleteProject?: (id: string) => Promise<void>;
-  onDuplicateProject?: (id: string) => Promise<unknown>;
+  onDuplicateProject?: (id: string, requestId?: string) => Promise<unknown>;
   
 }
 
@@ -86,6 +87,8 @@ export default function ProjectTable({
     description: "",
   });
   const [isLoading, setIsLoading] = useState(false);
+  const duplicateRequests = useRef(new Map<string, string>());
+  const mutationPending = useRef(false);
  
 
   const handleEditClick = (project: Project) => {
@@ -104,62 +107,65 @@ export default function ProjectTable({
   };
 
   const handleUpdateProject = async () => {
-    if (!selectedProject || !onUpdateProject) return;
+    if (!selectedProject || !onUpdateProject || mutationPending.current) return;
+    mutationPending.current = true;
 
     setIsLoading(true);
 
     try {
-      await onUpdateProject(selectedProject.id, editData);
+      await withDeadline(onUpdateProject(selectedProject.id, editData));
       setEditDialogOpen(false);
       toast.success("Project updated successfully");
-    } catch (error) {
+    } catch {
       toast.error("Failed to update project");
-      console.error("Error updating project:", error);
     } finally {
+      mutationPending.current = false;
       setIsLoading(false);
     }
   };
 
-  const handleMarkasFavorite = async (project: Project) => {
-    //    Write your logic here
-  };
-
   const handleDeleteProject = async () => {
-    if (!selectedProject || !onDeleteProject) return;
+    if (!selectedProject || !onDeleteProject || mutationPending.current) return;
+    mutationPending.current = true;
 
     setIsLoading(true);
     try {
-      await onDeleteProject(selectedProject.id);
+      await withDeadline(onDeleteProject(selectedProject.id));
       setDeleteDialogOpen(false);
       setSelectedProject(null);
       toast.success("Project deleted successfully");
-    } catch (error) {
+    } catch {
       toast.error("Failed to delete project");
-      console.error("Error deleting project:", error);
     } finally {
+      mutationPending.current = false;
       setIsLoading(false);
     }
   };
 
   const handleDuplicateProject = async (project: Project) => {
-    if (!onDuplicateProject) return;
+    if (!onDuplicateProject || mutationPending.current) return;
+    mutationPending.current = true;
+    const requestId = duplicateRequests.current.get(project.id) ?? crypto.randomUUID();
+    duplicateRequests.current.set(project.id, requestId);
 
     setIsLoading(true);
     try {
-      await onDuplicateProject(project.id);
+      const result = await withDeadline(onDuplicateProject(project.id, requestId));
+      if (result && typeof result === "object" && "error" in result) { toast.error(String(result.error)); return; }
+      duplicateRequests.current.delete(project.id);
       toast.success("Project duplicated successfully");
-    } catch (error) {
-      toast.error("Failed to duplicate project");
-      console.error("Error duplicating project:", error);
+    } catch {
+      toast.error("Duplication could not be confirmed. Retry the same operation or refresh your dashboard.");
     } finally {
+      mutationPending.current = false;
       setIsLoading(false);
     }
   };
 
-  const copyProjectUrl = (projectId: string) => {
+  const copyProjectUrl = async (projectId: string) => {
     const url = `${window.location.origin}/playground/${projectId}`;
-    navigator.clipboard.writeText(url);
-    toast.success("Project url copied to clipboard");
+    try { await navigator.clipboard.writeText(url); toast.success("Private project link copied. Only your account can open it."); }
+    catch { toast.error("The project URL could not be copied. Please copy it from the address bar."); }
   };
 
   return (
@@ -182,6 +188,7 @@ export default function ProjectTable({
                   <div className="flex flex-col">
                     <Link
                       href={`/playground/${project.id}`}
+                      prefetch={false}
                       className="hover:underline"
                     >
                       <span className="font-semibold">{project.title}</span>
@@ -208,7 +215,7 @@ export default function ProjectTable({
                   <div className="flex items-center gap-2">
                     <div className="w-8 h-8 rounded-full overflow-hidden">
                       <Image
-                        src={project.user.image || "/placeholder.svg"}
+                        src={avatarSource(project.user.image)}
                         alt={project.user.name}
                         width={32}
                         height={32}
@@ -221,7 +228,7 @@ export default function ProjectTable({
                 <TableCell>
                   <DropdownMenu>
                     <DropdownMenuTrigger asChild>
-                      <Button variant="ghost" size="icon" className="h-8 w-8">
+                      <Button variant="ghost" size="icon" className="h-8 w-8" disabled={isLoading}>
                         <MoreHorizontal className="h-4 w-4" />
                         <span className="sr-only">Open menu</span>
                       </Button>
@@ -233,6 +240,7 @@ export default function ProjectTable({
                       <DropdownMenuItem asChild>
                         <Link
                           href={`/playground/${project.id}`}
+                          prefetch={false}
                           className="flex items-center"
                         >
                           <Eye className="h-4 w-4 mr-2" />
@@ -243,6 +251,7 @@ export default function ProjectTable({
                         <Link
                           href={`/playground/${project.id}`}
                           target="_blank"
+                          prefetch={false}
                           className="flex items-center"
                         >
                           <ExternalLink className="h-4 w-4 mr-2" />
@@ -265,8 +274,8 @@ export default function ProjectTable({
                       <DropdownMenuItem
                         onClick={() => copyProjectUrl(project.id)}
                       >
-                        <Download className="h-4 w-4 mr-2" />
-                        Copy URL
+                          <Copy className="h-4 w-4 mr-2" />
+                          Copy private link
                       </DropdownMenuItem>
                       <DropdownMenuSeparator />
                       <DropdownMenuItem
@@ -291,7 +300,7 @@ export default function ProjectTable({
           <DialogHeader>
             <DialogTitle>Edit Project</DialogTitle>
             <DialogDescription>
-              Make changes to your project details here. Click save when you're
+              Make changes to your project details here. Click save when you&apos;re
               done.
             </DialogDescription>
           </DialogHeader>
@@ -349,7 +358,7 @@ export default function ProjectTable({
           <AlertDialogHeader>
             <AlertDialogTitle>Delete Project</AlertDialogTitle>
             <AlertDialogDescription>
-              Are you sure you want to delete "{selectedProject?.title}"? This
+              Are you sure you want to delete &quot;{selectedProject?.title}&quot;? This
               action cannot be undone. All files and data associated with this
               project will be permanently removed.
             </AlertDialogDescription>
@@ -357,7 +366,7 @@ export default function ProjectTable({
           <AlertDialogFooter>
             <AlertDialogCancel disabled={isLoading}>Cancel</AlertDialogCancel>
             <AlertDialogAction
-              onClick={handleDeleteProject}
+              onClick={(event) => { event.preventDefault(); void handleDeleteProject(); }}
               disabled={isLoading}
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
             >

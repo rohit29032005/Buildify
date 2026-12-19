@@ -1,23 +1,23 @@
 
 "use client";
 
-import { Button } from "@/components/ui/button"
 // import { createPlayground } from "@/features/playground/actions";
 import { Plus } from 'lucide-react'
 import Image from "next/image"
 import { useRouter } from "next/navigation";
-import { useState } from "react"
+import { useRef, useState } from "react"
 import { toast } from "sonner";
-import TemplateSelectingModal from "./template-selecting-modal";
+import dynamic from "next/dynamic";
 import { createPlayground } from "../actions";
+import { withDeadline } from "@/lib/deadline";
+
+const TemplateSelectingModal = dynamic(() => import("./template-selecting-modal"), { loading: () => <p role="status">Loading templates...</p> });
 
 const AddNewButton = () => {
   const [isModalOpen, setIsModalOpen] = useState(false);
- const [selectedTemplate, setSelectedTemplate] = useState<{
-    title: string;
-    template: "REACT" | "NEXTJS" | "EXPRESS" | "VUE" | "HONO" | "ANGULAR";
-    description?: string;
-  } | null>(null)
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const pending = useRef<{ signature: string; id: string } | null>(null);
+  const submitting = useRef(false);
   const router = useRouter()
 
 
@@ -26,20 +26,31 @@ const AddNewButton = () => {
     template: "REACT" | "NEXTJS" | "EXPRESS" | "VUE" | "HONO" | "ANGULAR";
     description?: string;
   })=>{
-    setSelectedTemplate(data)
+    if (submitting.current) return false;
+    submitting.current = true; setIsSubmitting(true);
+    const signature = JSON.stringify(data);
+    if (pending.current?.signature !== signature) pending.current = { signature, id: crypto.randomUUID() };
 
-    const res = await createPlayground(data);
-    toast.success("Playground Created successfully"
-      
-    )
-    setIsModalOpen(false)
-    router.push(`/playground/${res?.id}`)
+    try {
+      const res = await withDeadline(createPlayground({ ...data, requestId: pending.current.id }));
+      if ("error" in res) { toast.error(res.error); return false; }
+      pending.current = null;
+      toast.success("Playground Created successfully")
+      setIsModalOpen(false)
+      router.push(`/playground/${res.id}`)
+      return true;
+    } catch {
+      toast.error("Creation could not be confirmed. Retry to check the same request, or refresh your dashboard.")
+      return false;
+    } finally { submitting.current = false; setIsSubmitting(false); }
   }
 
 
   return (
     <>
       <div
+        role="button" tabIndex={0} aria-label="Create a new playground" aria-haspopup="dialog"
+        onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setIsModalOpen(true); } }}
         onClick={() => setIsModalOpen(true)}
         className="group px-6 py-6 flex flex-row justify-between items-center border rounded-lg bg-muted cursor-pointer 
         transition-all duration-300 ease-in-out
@@ -48,20 +59,18 @@ const AddNewButton = () => {
         hover:shadow-[0_10px_30px_rgba(233,63,63,0.15)]"
       >
         <div className="flex flex-row justify-center items-start gap-4">
-          <Button
-            variant={"outline"}
+          <span aria-hidden="true"
             className="flex justify-center items-center bg-white group-hover:bg-[#fff8f8] group-hover:border-[#E93F3F] group-hover:text-[#E93F3F] transition-colors duration-300"
-            size={"icon"}
           >
             <Plus size={30} className="transition-transform duration-300 group-hover:rotate-90" />
-          </Button>
+          </span>
           <div className="flex flex-col">
-            <h1 className="text-xl font-bold text-[#e93f3f]">Add New</h1>
+            <h2 className="text-xl font-bold text-[#e93f3f]">Add New</h2>
             <p className="text-sm text-muted-foreground max-w-[220px]">Create a new playground</p>
           </div>
         </div>
 
-        <div className="relative overflow-hidden">
+        <div className="relative hidden overflow-hidden sm:block">
           <Image
             src={"/add-new.svg"}
             alt="Create new playground"
@@ -71,11 +80,12 @@ const AddNewButton = () => {
           />
         </div>
       </div>
-      <TemplateSelectingModal
+      {isModalOpen && <TemplateSelectingModal
       isOpen={isModalOpen}
-      onClose={()=>setIsModalOpen(false)}
+      onClose={()=>{ if (!submitting.current) setIsModalOpen(false); }}
       onSubmit={handleSubmit}
-      />
+      isSubmitting={isSubmitting}
+      />}
    
     </>
   )

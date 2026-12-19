@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { Moon, Sun } from "lucide-react";
 
 export function ThemeToggle() {
-  const { setTheme, theme } = useTheme();
+  const { setTheme, resolvedTheme } = useTheme();
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
@@ -17,17 +17,18 @@ export function ThemeToggle() {
   }
 
   return (
-    <div
-      className="cursor-pointer"
+    <button type="button"
+      aria-label={resolvedTheme === "light" ? "Switch to dark theme" : "Switch to light theme"}
+      className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md focus-visible:outline-2 focus-visible:outline-offset-2"
       onClick={() => {
-        setTheme(theme === "light" ? "dark" : "light");
+        setTheme(resolvedTheme === "light" ? "dark" : "light");
       }}
     >
-      {theme === "light" ? (
-        <Moon className="h-5 w-5 text-black" />
+      {resolvedTheme === "light" ? (
+        <Moon aria-hidden="true" className="h-5 w-5" />
       ) : (
-        <Sun className="h-5 w-5 text-white" color="white" />
+        <Sun aria-hidden="true" className="h-5 w-5" />
       )}
-    </div>
+    </button>
   );
 }

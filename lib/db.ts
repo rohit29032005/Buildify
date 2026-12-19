@@ -1,7 +1,9 @@
 import { PrismaClient } from "@prisma/client"
  
-const globalForPrisma = globalThis as unknown as { prisma: PrismaClient }
+const globalForPrisma = globalThis as unknown as { prisma?: PrismaClient }
  
-export const db = globalForPrisma.prisma || new PrismaClient()
+export const db = globalForPrisma.prisma ?? new PrismaClient()
  
-if (process.env.NODE_ENV !== "production") globalForPrisma.prisma = db
+// Share a connection pool across server entry bundles in the same process.
+// This stores the connector, never user data or authorization results.
+globalForPrisma.prisma = db

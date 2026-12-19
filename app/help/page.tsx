@@ -1,0 +1,17 @@
+import Link from "next/link";
+import { ContactDetails, InformationPage } from "@/components/information-page";
+
+export const metadata = { title: "Help and recovery" };
+export default function HelpPage() {
+  return <InformationPage title="Help and recovery">
+    <section><h2>Start and navigate</h2><p>Sign in with Google or GitHub, create a playground from a starter template, and select a file in the explorer. On smaller screens, use the Files button and the Code, Preview and AI panel buttons. Desktop screens show the editor and preview side by side. Keyboard users can Tab through controls, use Enter or Space on buttons, and press Escape to close menus and dialogs.</p></section>
+    <section><h2>Save and recover your work</h2><p>Edits autosave and the Save button retries a failed save. “Saved” means the server acknowledged that snapshot. If offline, keep the tab open and download your draft. Browser recovery copies are offered when the same account/project is reopened; check its base revision before restoring.</p>
+      <p>A save conflict keeps your current draft. Download it before reloading the saved version, then merge your work manually. A downloaded editor draft can be imported with Import draft; importing replaces the current draft after confirmation. An account data export is a different JSON-lines format and cannot be imported with that button.</p></section>
+    <section><h2>Sign-in and account controls</h2><p>Use your original sign-in provider if an account is not linked. Link the other provider explicitly through the account menu while signed in. Matching email alone does not merge accounts. An expired session requires sign-in again before saving; browser recovery copies can be recovered under the original account.</p>
+      <p><Link href="/settings">Account settings</Link> provides data downloads, local recovery cleanup, all-device sign-out and confirmed permanent deletion. A copied project link remains private to its owner. Repository import is not available yet; use a starter or import a previously downloaded editor draft.</p></section>
+    <section><h2>AI generation</h2><p>Describe your change, acknowledge that your prompt and selected files go to NVIDIA, then choose Generate design. Review the proposal before applying. Avoid sharing secrets. If the context is too large, select a smaller source file. Cancel stops this browser’s wait; a provider request already sent may still count against the quota. You can continue editing without AI.</p></section>
+    <section><h2>Preview and browser compatibility</h2><p>Preview starts a browser runtime and installs project dependencies. Pause it to release the runtime; Start or Restart creates a fresh preview from the current files. Preview failure does not delete saved code. If initialization remains stuck, download your draft before reloading.</p>
+      <p>A current desktop Chrome or Edge is the recommended starting point for preview testing. Other browsers and strict third-party storage settings can limit WebContainers. Consult the <a href="https://webcontainers.io/guides/browser-support" rel="noreferrer">browser support guide</a> and <a href="https://webcontainers.io/guides/browser-config" rel="noreferrer">browser configuration guide</a>. Do not disable security settings globally to troubleshoot. Mobile layout support does not guarantee that every device can run the runtime.</p></section>
+    <ContactDetails />
+  </InformationPage>;
+}

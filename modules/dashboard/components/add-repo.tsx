@@ -1,32 +1,21 @@
 
-import { Button } from "@/components/ui/button"
-import { ArrowDown } from "lucide-react"
+import Link from "next/link"
 import Image from "next/image"
 
 const AddRepo = () => {
   return (
     <div
-      className="group px-6 py-6 flex flex-row justify-between items-center border rounded-lg bg-muted cursor-pointer 
-      transition-all duration-300 ease-in-out
-      hover:bg-background hover:border-[#E93F3F] hover:scale-[1.02]
-      shadow-[0_2px_10px_rgba(0,0,0,0.08)]
-      hover:shadow-[0_10px_30px_rgba(233,63,63,0.15)]"
+      className="px-6 py-6 flex flex-row justify-between items-center border rounded-lg bg-muted"
     >
       <div className="flex flex-row justify-center items-start gap-4">
-        <Button
-          variant={"outline"}
-          className="flex justify-center items-center bg-white group-hover:bg-[#fff8f8] group-hover:border-[#E93F3F] group-hover:text-[#E93F3F] transition-colors duration-300"
-          size={"icon"}
-        >
-          <ArrowDown size={30} className="transition-transform duration-300 group-hover:translate-y-1" />
-        </Button>
         <div className="flex flex-col">
-          <h1 className="text-xl font-bold text-[#e93f3f]">Open Github Repository</h1>
-          <p className="text-sm text-muted-foreground max-w-[220px]">Work with your repositories in our editor</p>
+          <h2 className="text-xl font-bold">Repository import</h2>
+          <p className="text-sm text-muted-foreground max-w-[220px]">Not available yet. Start with a template or import an editor draft.</p>
+          <Link href="/help" className="mt-2 text-sm underline">Import and recovery help</Link>
         </div>
       </div>
 
-      <div className="relative overflow-hidden">
+      <div className="relative hidden overflow-hidden sm:block">
         <Image
           src={"/github.svg"}
           alt="Open GitHub repository"

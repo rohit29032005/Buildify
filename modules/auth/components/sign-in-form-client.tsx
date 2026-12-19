@@ -1,5 +1,6 @@
 
 import React from "react";
+import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -14,15 +15,21 @@ import { signIn } from "@/auth";
 
 async function handleGoogleSignIn(){
 "use server"
-await signIn("google")
+await signIn("google", { redirectTo: "/dashboard" })
 }
 
 async function handleGithubSignIn(){
 "use server"
-await signIn("github")
+await signIn("github", { redirectTo: "/dashboard" })
 }
 
-const SignInFormClient = () => {
+const SignInFormClient = ({ error }: { error?: string }) => {
+  const messages: Record<string, string> = {
+    OAuthAccountNotLinked: "Sign in with your original provider, then link the other provider from the account menu. Accounts are not combined by email alone.",
+    AccessDenied: "Sign-in was not allowed. Use an account with a verified email, or sign in with your original provider.",
+    Configuration: "Sign-in is temporarily unavailable. Please try again later.",
+  };
+  const message = error ? messages[error] ?? "Sign-in could not be completed. Please try again." : null;
   return (
     <Card className="w-full max-w-md">
       <CardHeader className="space-y-1">
@@ -35,6 +42,7 @@ const SignInFormClient = () => {
       </CardHeader>
 
       <CardContent className="grid gap-4">
+        {message && <p role="alert" className="text-sm text-destructive">{message}</p>}
         <form action={handleGoogleSignIn}>
           <Button type="submit" variant={"outline"} className="w-full">
             <Chrome className="mr-2 h-4 w-4" />
@@ -51,15 +59,12 @@ const SignInFormClient = () => {
 
       <CardFooter>
         <p className="text-sm text-center text-gray-500 dark:text-gray-400 w-full">
-          By signing in, you agree to our{" "}
-          <a href="#" className="underline hover:text-primary">
-            Terms of Service
-          </a>{" "}
+          Before signing in, read our{" "}
+          <Link href="/terms" className="underline hover:text-primary">service guidelines</Link>{" "}
           and{" "}
-          <a href="#" className="underline hover:text-primary">
-            Privacy Policy
-          </a>
+          <Link href="/privacy" className="underline hover:text-primary">privacy and data-handling notice</Link>
           .
+          {" "}<Link href="/help" className="underline">Need help?</Link>
         </p>
       </CardFooter>
     </Card>

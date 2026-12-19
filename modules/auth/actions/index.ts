@@ -1,42 +1,11 @@
-"use server";
+import "server-only";
 
-import {auth} from "@/auth";
+import { auth } from "@/auth";
+import { isAuthenticatedSession } from "@/lib/auth-session";
+import { cache } from "react";
 
-import { db } from "@/lib/db";
-
-
-export const getUserById = async (id:string)=>{
-    try {
-        const user = await db.user.findUnique({
-            where:{id},
-            include:{
-                accounts:true
-            }
-        })
-        return user
-    } catch (error) {
-         console.log(error)
-        return null
-    }
-}
-
-export const getAccountByUserId = async(userId:string)=>{
-    try {
-        const account = await db.account.findFirst({
-            where:{
-                userId
-            }
-        })
-
-        return account
-        
-    } catch (error) {
-         console.log(error)
-        return null
-    }
-}
-
-export const currentUser  = async()=>{
-    const user = await auth();
-    return user?.user;
-}
+// This is an internal server helper, not a remotely callable Server Action.
+export const currentUser = cache(async () => {
+  const session = await auth();
+  return isAuthenticatedSession(session) ? session.user : undefined;
+});

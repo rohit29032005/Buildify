@@ -1,96 +1,48 @@
-import { useState, useEffect, useCallback } from "react";
-import { WebContainer } from "@webcontainer/api";
-import { TemplateFolder } from "@/modules/playground/lib/path-to-json";
+import { useState, useEffect, useCallback, useRef } from "react";
+import type { WebContainer } from "@webcontainer/api";
+import type { TemplateFolder } from "@/modules/playground/lib/path-to-json";
+import { createExclusiveRuntime } from "../lib/lifecycle";
+import { createRuntimeFilesystem } from "../lib/runtime-filesystem";
 
-interface UseWebContainerProps {
-  templateData: TemplateFolder;
-}
+const acquireRuntime = createExclusiveRuntime(async () => (await import("@webcontainer/api")).WebContainer.boot());
 
-interface UseWebContaierReturn {
-  serverUrl: string | null;
-  isLoading: boolean;
-  error: string | null;
-  instance: WebContainer | null;
-  writeFileSync: (path: string, content: string) => Promise<void>;
-  destory: () => void;
-}
-
-export const useWebContainer = ({
-  templateData,
-}: UseWebContainerProps): UseWebContaierReturn => {
-  const [serverUrl, setServerUrl] = useState<string | null>(null);
-  const [isLoading, setIsLoading] = useState<boolean>(true);
+export function useWebContainer() {
+  const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [instance, setInstance] = useState<WebContainer | null>(null);
-
+  const [attempt, setAttempt] = useState(0);
+  const [enabled, setEnabled] = useState(true);
+  const release = useRef<(() => void) | null>(null);
+  const filesystem = useRef<ReturnType<typeof createRuntimeFilesystem> | null>(null);
   useEffect(() => {
-    let mounted = true;
-    let webcontainerInstance: WebContainer | null = null;
+    if (!enabled) { setInstance(null); setIsLoading(false); return; }
+    setInstance(null); setIsLoading(true); setError(null);
+    const cancel = acquireRuntime(
+      (runtime) => { clearTimeout(timer); filesystem.current = createRuntimeFilesystem(runtime, () => setError("Preview synchronization stopped. Restart the preview; your project is still in the editor.")); setInstance(runtime); setIsLoading(false); },
+      () => { clearTimeout(timer); setError("The preview could not be started. Retry to create a fresh preview."); setIsLoading(false); },
+    );
+    const timer = setTimeout(() => { cancel(); setError("Preview initialization timed out. Retry, or reload this page if initialization remains stuck. Keep a downloaded copy of unsaved work."); setIsLoading(false); }, 30_000);
+    release.current = cancel;
+    return () => { clearTimeout(timer); filesystem.current?.dispose(); filesystem.current = null; cancel(); if (release.current === cancel) release.current = null; };
+  }, [attempt, enabled]);
 
-    async function initializeWebContainer() {
-      try {
-        webcontainerInstance = await WebContainer.boot();
-
-        if (!mounted) {
-          webcontainerInstance.teardown();
-          return;
-        }
-
-        setInstance(webcontainerInstance);
-        setIsLoading(false);
-      } catch (error) {
-        console.error("Failed to initialize WebContainer:", error);
-        if (mounted) {
-          setError(
-            error instanceof Error
-              ? error.message
-              : "Failed to initialize WebContainer"
-          );
-          setIsLoading(false);
-        }
-      }
-    }
-
-    initializeWebContainer();
-
-    return () => {
-      mounted = false;
-      webcontainerInstance?.teardown();
-    };
+  const writeFileSync = useCallback(async (path: string, content: string) => {
+    if (!filesystem.current) return;
+    await filesystem.current.write(path, content);
   }, []);
 
-  const writeFileSync = useCallback(
-    async (path: string, content: string): Promise<void> => {
-      if (!instance) {
-        throw new Error("WebContainer instance is not available");
-      }
+  const mountProject = useCallback(async (tree: TemplateFolder) => {
+    if (!filesystem.current) throw new Error("The preview is unavailable.");
+    await filesystem.current.mount(tree);
+  }, []);
+  const syncProject = useCallback(async (tree: TemplateFolder) => { if (filesystem.current) await filesystem.current.sync(tree); }, []);
 
-      try {
-        const pathParts = path.split("/");
-        const folderPath = pathParts.slice(0, -1).join("/");
-
-        if (folderPath) {
-          await instance.fs.mkdir(folderPath, { recursive: true }); // Create folder structure recursively
-        }
-
-        await instance.fs.writeFile(path, content);
-      } catch (err) {
-        const errorMessage =
-          err instanceof Error ? err.message : "Failed to write file";
-        console.error(`Failed to write file at ${path}:`, err);
-        throw new Error(`Failed to write file at ${path}: ${errorMessage}`);
-      }
-    },
-    [instance]
-  );
-
-  const destory = useCallback(()=>{
-    if(instance){
-        instance.teardown()
-        setInstance(null);
-        setServerUrl(null)
-    }
-  },[instance])
-
-  return {serverUrl , isLoading , error , instance , writeFileSync , destory}
-};
+  const restart = useCallback(() => {
+    filesystem.current?.dispose(); filesystem.current = null; release.current?.(); release.current = null;
+    setInstance(null); setEnabled(true); setAttempt((value) => value + 1);
+  }, []);
+  const destory = useCallback(() => {
+    filesystem.current?.dispose(); filesystem.current = null; release.current?.(); release.current = null; setInstance(null); setEnabled(false); setError(null);
+  }, []);
+  return { serverUrl: null, isLoading, error, instance, writeFileSync, mountProject, syncProject, restart, destory, enabled };
+}

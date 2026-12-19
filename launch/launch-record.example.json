@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "sourceFingerprint": null,
+  "productionOrigin": "https://buildify-eta.vercel.app",
+  "stagingOrigin": null,
+  "checks": [
+    { "id": "operator_privacy", "status": "pending", "verifiedBy": "", "verifiedAt": null, "evidenceRef": "" },
+    { "id": "hosting_environment", "status": "pending", "verifiedBy": "", "verifiedAt": null, "evidenceRef": "" },
+    { "id": "database_indexes", "status": "pending", "verifiedBy": "", "verifiedAt": null, "evidenceRef": "" },
+    { "id": "oauth_sessions", "status": "pending", "verifiedBy": "", "verifiedAt": null, "evidenceRef": "" },
+    { "id": "user_workflows", "status": "pending", "verifiedBy": "", "verifiedAt": null, "evidenceRef": "" },
+    { "id": "ai_provider_budget", "status": "pending", "verifiedBy": "", "verifiedAt": null, "evidenceRef": "" },
+    { "id": "backup_restore", "status": "pending", "verifiedBy": "", "verifiedAt": null, "evidenceRef": "" },
+    { "id": "monitoring_alerts", "status": "pending", "verifiedBy": "", "verifiedAt": null, "evidenceRef": "" },
+    { "id": "historical_writers", "status": "pending", "verifiedBy": "", "verifiedAt": null, "evidenceRef": "" },
+    { "id": "compatible_rollback", "status": "pending", "verifiedBy": "", "verifiedAt": null, "evidenceRef": "" },
+    { "id": "support_incident", "status": "pending", "verifiedBy": "", "verifiedAt": null, "evidenceRef": "" },
+    { "id": "browser_accessibility", "status": "pending", "verifiedBy": "", "verifiedAt": null, "evidenceRef": "" },
+    { "id": "release_scope_comms", "status": "pending", "verifiedBy": "", "verifiedAt": null, "evidenceRef": "" },
+    { "id": "secret_review", "status": "pending", "verifiedBy": "", "verifiedAt": null, "evidenceRef": "" }
+  ]
+}

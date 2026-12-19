@@ -20,7 +20,7 @@ export function Header() {
                             backdrop-blur-md
                             border-x border-b 
                             border-[rgba(230,230,230,0.7)] dark:border-[rgba(70,70,70,0.7)]
-                            w-full sm:min-w-[800px] sm:max-w-[1200px]
+                            w-full max-w-[1200px]
                             rounded-b-[28px]
                             px-4 py-2.5
                             relative
@@ -49,10 +49,10 @@ export function Header() {
                   {/* Desktop Navigation Links */}
                   <div className="hidden sm:flex items-center gap-4">
                     <Link
-                      href="/docs/components/background-paths"
+                      href="/help"
                       className="text-sm text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100 transition-colors"
                     >
-                      Docs
+                      Help
                     </Link>
                     {/* <Link
                                             href="/pricing"
@@ -61,14 +61,10 @@ export function Header() {
                                             Pricing
                                         </Link> */}
                     <Link
-                      href="https://codesnippetui.pro/templates?utm_source=codesnippetui.com&utm_medium=header"
-                      target="_blank"
+                      href="/privacy"
                       className="text-sm text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100 transition-colors flex items-center gap-2"
                     >
-                      API
-                      <span className="text-green-500 dark:text-green-400 border border-green-500 dark:border-green-400 rounded-lg px-1 py-0.5 text-xs">
-                        New
-                      </span>
+                      Privacy
                     </Link>
                   </div>
                 </div>
@@ -84,16 +80,16 @@ export function Header() {
                 {/* Mobile Navigation remains unchanged */}
                 <div className="flex sm:hidden items-center gap-4">
                   <Link
-                    href="/docs/components/action-search-bar"
+                    href="/help"
                     className="text-sm text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100 transition-colors"
                   >
-                    Docs
+                    Help
                   </Link>
                   <Link
-                    href="/pricing"
+                    href="/privacy"
                     className="text-sm text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100 transition-colors"
                   >
-                    API
+                    Privacy
                   </Link>
                   <ThemeToggle />
                   <UserButton />

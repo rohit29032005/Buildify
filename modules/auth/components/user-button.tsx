@@ -1,53 +1,46 @@
 "use client";
-import React from "react";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-
+import { useState } from "react";
+import Link from "next/link";
+import { signOut } from "next-auth/react";
+import { toast } from "sonner";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { cn } from "@/lib/utils";
-import { LogOut, User } from "lucide-react";
-import LogoutButton from "./logout-button";
+import { Github, LogOut, User, Chrome } from "lucide-react";
 import { useCurrentUser } from "../hooks/use-current-user";
+import { linkGoogleAccount, linkGitHubAccount, revokeAllSessions } from "../actions/account";
+import { avatarSource } from "@/lib/avatar-source";
 
-const UserButton = () => {
-
-  const user = useCurrentUser()
-
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger>
-        <div className={cn("relative rounded-full")}>
-          <Avatar>
-            <AvatarImage src={user?.image!} alt={user?.name!} />
-            <AvatarFallback className="bg-red-500">
-              <User className="text-white" />
-            </AvatarFallback>
-          </Avatar>
-        </div>
-      </DropdownMenuTrigger>
-
+export default function UserButton() {
+  const user = useCurrentUser();
+  const [busy, setBusy] = useState(false);
+  const link = async (action: () => Promise<void>) => {
+    setBusy(true);
+    try { await action(); } catch { toast.error("The account could not be linked. Please try again."); }
+    finally { setBusy(false); }
+  };
+  const logoutEverywhere = async () => {
+    if (!window.confirm("Sign out on all devices, including this one?")) return;
+    setBusy(true);
+    try { await revokeAllSessions(); await signOut({ callbackUrl: "/auth/sign-in" }); }
+    catch { toast.error("Sessions could not be signed out. Please try again."); setBusy(false); }
+  };
+  if (!user?.id) return <Link href="/auth/sign-in" className="text-sm underline">Sign in</Link>;
+  return <DropdownMenu>
+    <DropdownMenuTrigger aria-label="Account menu">
+      <Avatar><AvatarImage src={avatarSource(user.image)} alt={user.name ?? "User"} />
+        <AvatarFallback className="bg-red-500"><User className="text-white" /></AvatarFallback>
+      </Avatar>
+    </DropdownMenuTrigger>
     <DropdownMenuContent className="mr-4">
-      <DropdownMenuItem>
-        <span>
-          {user?.email}
-        </span>
-      </DropdownMenuItem>
-      <DropdownMenuSeparator/>
-        <LogoutButton>
-            <DropdownMenuItem>
-                <LogOut className="h-4 w-4 mr-2"/>
-                LogOut
-            </DropdownMenuItem>
-        </LogoutButton>
+      <DropdownMenuItem disabled>{user?.email}</DropdownMenuItem>
+      <DropdownMenuSeparator />
+      <DropdownMenuItem asChild><Link href="/settings">Account settings</Link></DropdownMenuItem>
+      <DropdownMenuSeparator />
+      <DropdownMenuItem disabled={busy} onSelect={() => void link(linkGoogleAccount)}><Chrome className="mr-2 h-4 w-4" />Link Google account</DropdownMenuItem>
+      <DropdownMenuItem disabled={busy} onSelect={() => void link(linkGitHubAccount)}><Github className="mr-2 h-4 w-4" />Link GitHub account</DropdownMenuItem>
+      <DropdownMenuSeparator />
+      <DropdownMenuItem disabled={busy} onSelect={() => void signOut({ callbackUrl: "/auth/sign-in" })}><LogOut className="mr-2 h-4 w-4" />Log out</DropdownMenuItem>
+      <DropdownMenuItem disabled={busy} onSelect={() => void logoutEverywhere()}>Sign out on all devices</DropdownMenuItem>
     </DropdownMenuContent>
-
-    </DropdownMenu>
-  );
-};
-
-export default UserButton;
+  </DropdownMenu>;
+}

@@ -35,7 +35,8 @@ type TemplateSelectionModalProps = {
     title: string;
     template: "REACT" | "NEXTJS" | "EXPRESS" | "VUE" | "HONO" | "ANGULAR";
     description?: string;
-  }) => void;
+  }) => Promise<boolean>;
+  isSubmitting?: boolean;
 };
 
 interface TemplateOption {
@@ -139,6 +140,7 @@ const TemplateSelectionModal = ({
   isOpen,
   onClose,
   onSubmit,
+  isSubmitting = false,
 }: TemplateSelectionModalProps) => {
   const [step, setStep] = useState<"select" | "configure">("select");
   const [selectedTemplate, setSelectedTemplate] = useState<string | null>(null);
@@ -172,8 +174,8 @@ const TemplateSelectionModal = ({
     }
   };
 
-  const handleCreateProject = () => {
-    if (selectedTemplate) {
+  const handleCreateProject = async () => {
+    if (selectedTemplate && !isSubmitting) {
       const templateMap: Record<
         string,
         "REACT" | "NEXTJS" | "EXPRESS" | "VUE" | "HONO" | "ANGULAR"
@@ -187,12 +189,12 @@ const TemplateSelectionModal = ({
       };
 
       const template = templates.find((t) => t.id === selectedTemplate);
-      onSubmit({
+      const success = await onSubmit({
         title:projectName || `New ${template?.name} Project`,
         template:templateMap[selectedTemplate] || "REACT",
         description:template?.description
       })
-      onClose();
+      if (!success) return;
       // Reset state for next time
       setStep("select");
       setSelectedTemplate(null);
@@ -222,7 +224,7 @@ const TemplateSelectionModal = ({
     <Dialog
       open={isOpen}
       onOpenChange={(open) => {
-        if (!open) {
+        if (!open && !isSubmitting) {
           onClose();
           // Reset state when closing
           setStep("select");
@@ -253,6 +255,7 @@ const TemplateSelectionModal = ({
                   />
                   <Input
                     placeholder="Search templates..."
+                    aria-label="Search templates"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     className="pl-10"
@@ -262,7 +265,9 @@ const TemplateSelectionModal = ({
                 <Tabs
                   defaultValue="all"
                   className="w-full sm:w-auto"
-                  onValueChange={(value: string) => setCategory(value as any)}
+                  onValueChange={(value: string) => {
+                    if (value === "all" || value === "frontend" || value === "backend" || value === "fullstack") setCategory(value);
+                  }}
                 >
                   <TabsList className="grid grid-cols-4 w-full sm:w-[400px]">
                     <TabsTrigger value="all">All</TabsTrigger>
@@ -274,6 +279,7 @@ const TemplateSelectionModal = ({
               </div>
 
               <RadioGroup
+                aria-label="Starter templates"
                 value={selectedTemplate || ""}
                 onValueChange={handleSelectTemplate}
               >
@@ -282,7 +288,7 @@ const TemplateSelectionModal = ({
                     filteredTemplates.map((template) => (
                       <div
                         key={template.id}
-                        className={`relative flex p-6 border rounded-lg cursor-pointer transition-all duration-300 hover:scale-[1.02]
+                        className={`relative flex p-6 border rounded-lg cursor-pointer transition-all duration-300 hover:scale-[1.02] focus-within:ring-2 focus-within:ring-ring
                           ${
                             selectedTemplate === template.id
                               ? "border-[#E93F3F]  shadow-[0_0_0_1px_#E93F3F,0_8px_20px_rgba(233,63,63,0.15)]"
@@ -308,7 +314,7 @@ const TemplateSelectionModal = ({
                             style={{ backgroundColor: `${template.color}15` }}
                           >
                             <Image
-                              src={template.icon || "/placeholder.svg"}
+                              src={template.icon || "/logo.svg"}
                               alt={`${template.name} icon`}
                               width={40}
                               height={40}
@@ -358,6 +364,7 @@ const TemplateSelectionModal = ({
                         </div>
 
                         <RadioGroupItem
+                          aria-label={`Select ${template.name} template`}
                           value={template.id}
                           id={template.id}
                           className="sr-only"
@@ -440,14 +447,15 @@ const TemplateSelectionModal = ({
             </div>
 
             <div className="flex justify-between gap-3 mt-4 pt-4 border-t">
-              <Button variant="outline" onClick={handleBack}>
+              <Button variant="outline" onClick={handleBack} disabled={isSubmitting}>
                 Back
               </Button>
               <Button
                 className="bg-[#E93F3F] hover:bg-[#d03636] text-white"
                 onClick={handleCreateProject}
+                disabled={isSubmitting}
               >
-                Create Project
+                {isSubmitting ? "Creating..." : "Create Project"}
               </Button>
             </div>
           </>

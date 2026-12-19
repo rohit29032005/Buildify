@@ -63,8 +63,8 @@ type TemplateItem = TemplateFile | TemplateFolder;
 
 interface TemplateFileTreeProps {
   data: TemplateItem;
-  onFileSelect?: (file: TemplateFile) => void;
-  selectedFile?: TemplateFile;
+  onFileSelect?: (file: TemplateFile, path: string) => void;
+  selectedPath?: string;
   title?: string;
   onAddFile?: (file: TemplateFile, parentPath: string) => void;
   onAddFolder?: (folder: TemplateFolder, parentPath: string) => void;
@@ -83,10 +83,10 @@ interface TemplateFileTreeProps {
   ) => void;
 }
 
-export function TemplateFileTree({
+export const TemplateFileTree = React.memo(function TemplateFileTree({
   data,
   onFileSelect,
-  selectedFile,
+  selectedPath,
   title = "Files Explorer",
   onAddFile,
   onAddFolder,
@@ -138,7 +138,7 @@ export function TemplateFileTree({
           <SidebarGroupLabel>{title}</SidebarGroupLabel>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <SidebarGroupAction>
+              <SidebarGroupAction aria-label="Create file or folder">
                 <Plus className="h-4 w-4" />
               </SidebarGroupAction>
             </DropdownMenuTrigger>
@@ -156,12 +156,12 @@ export function TemplateFileTree({
           <SidebarGroupContent>
             <SidebarMenu>
               {isRootFolder ? (
-                (data as TemplateFolder).items.map((child, index) => (
+                (data as TemplateFolder).items.map((child) => (
                   <TemplateNode
-                    key={index}
+                    key={"folderName" in child ? child.folderName : child.filename + (child.fileExtension ? "." + child.fileExtension : "")}
                     item={child}
                     onFileSelect={onFileSelect}
-                    selectedFile={selectedFile}
+                    selectedPath={selectedPath}
                     level={0}
                     path=""
                     onAddFile={onAddFile}
@@ -176,7 +176,7 @@ export function TemplateFileTree({
                 <TemplateNode
                   item={data}
                   onFileSelect={onFileSelect}
-                  selectedFile={selectedFile}
+                  selectedPath={selectedPath}
                   level={0}
                   path=""
                   onAddFile={onAddFile}
@@ -206,12 +206,12 @@ export function TemplateFileTree({
       />
     </Sidebar>
   );
-}
+});
 
 interface TemplateNodeProps {
   item: TemplateItem;
-  onFileSelect?: (file: TemplateFile) => void;
-  selectedFile?: TemplateFile;
+  onFileSelect?: (file: TemplateFile, path: string) => void;
+  selectedPath?: string;
   level: number;
   path?: string;
   onAddFile?: (file: TemplateFile, parentPath: string) => void;
@@ -234,7 +234,7 @@ interface TemplateNodeProps {
 function TemplateNode({
   item,
   onFileSelect,
-  selectedFile,
+  selectedPath,
   level,
   path = "",
   onAddFile,
@@ -257,12 +257,10 @@ function TemplateNode({
 
   if (!isFolder) {
     const file = item as TemplateFile;
-    const fileName = `${file.filename}.${file.fileExtension}`;
+    const fileName = `${file.filename}${file.fileExtension ? "." + file.fileExtension : ""}`;
 
-    const isSelected =
-      selectedFile &&
-      selectedFile.filename === file.filename &&
-      selectedFile.fileExtension === file.fileExtension;
+    const filePath = path ? `${path}/${fileName}` : fileName;
+    const isSelected = selectedPath === filePath;
 
     const handleRename = () => {
       setIsRenameDialogOpen(true);
@@ -287,7 +285,7 @@ function TemplateNode({
         <div className="flex items-center group">
           <SidebarMenuButton
             isActive={isSelected}
-            onClick={() => onFileSelect?.(file)}
+            onClick={() => onFileSelect?.(file, filePath)}
             className="flex-1"
           >
             <File className="h-4 w-4 mr-2 shrink-0" />
@@ -299,7 +297,8 @@ function TemplateNode({
               <Button
                 variant="ghost"
                 size="icon"
-                className="h-6 w-6 opacity-0 group-hover:opacity-100 transition-opacity"
+                aria-label={`Actions for ${filePath}`}
+                className="h-8 w-8 opacity-100 md:opacity-0 md:group-hover:opacity-100 focus-visible:opacity-100 transition-opacity"
               >
                 <MoreHorizontal className="h-3 w-3" />
               </Button>
@@ -416,7 +415,8 @@ function TemplateNode({
                 <Button
                   variant="ghost"
                   size="icon"
-                  className="h-6 w-6 opacity-0 group-hover:opacity-100 transition-opacity"
+                  aria-label={`Actions for folder ${currentPath}`}
+                  className="h-8 w-8 opacity-100 md:opacity-0 md:group-hover:opacity-100 focus-visible:opacity-100 transition-opacity"
                 >
                   <MoreHorizontal className="h-3 w-3" />
                 </Button>
@@ -449,12 +449,12 @@ function TemplateNode({
 
           <CollapsibleContent>
             <SidebarMenuSub>
-              {folder.items.map((childItem, index) => (
+              {folder.items.map((childItem) => (
                 <TemplateNode
-                  key={index}
+                  key={"folderName" in childItem ? childItem.folderName : childItem.filename + (childItem.fileExtension ? "." + childItem.fileExtension : "")}
                   item={childItem}
                   onFileSelect={onFileSelect}
-                  selectedFile={selectedFile}
+                  selectedPath={selectedPath}
                   level={level + 1}
                   path={currentPath}
                   onAddFile={onAddFile}

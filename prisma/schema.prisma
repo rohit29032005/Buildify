@@ -26,6 +26,11 @@ model User {
   image    String?
   accounts Account[]
   role     UserRole  @default(USER)
+  // Nullable for accounts created before multi-user session revocation existed.
+  disabled Boolean? @default(false)
+  sessionVersion Int? @default(0)
+  // Serializes project creation limits for legacy and new accounts alike.
+  projectWriteToken String?
 
   myPlaground Playground[]
   staredPlayground StarMark[]
@@ -76,6 +81,9 @@ model Playground {
   user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   templateFiles TemplateFile[]
+  aiGenerations AiGeneration[]
+
+  @@index([userId, createdAt(sort: Desc), id(sort: Desc)], map: "Playground_owner_created_id")
 }
 
 
@@ -89,11 +97,14 @@ model StarMark {
   playground   Playground @relation(fields: [playgroundId], references: [id], onDelete: Cascade)
 
   @@unique([userId , playgroundId])
+  @@index([playgroundId], map: "StarMark_playground")
 }
 
 model TemplateFile {
   id  String @id @default(cuid()) @map("_id")
   content Json
+  // Missing/null means a legacy snapshot. New saves use opaque compare-and-set tokens.
+  revision String?
   createdAt  DateTime  @default(now())
   updatedAt  DateTime @updatedAt
   playgroundId String @unique
@@ -112,3 +123,33 @@ model ChatMessage {
 
   @@index([userId])
 } 
+
+// TTL options are provisioned by scripts/phase4-indexes.cjs; Prisma does not
+// describe expireAfterSeconds. Application checks never depend on TTL timing.
+model UsageBucket {
+  id String @id @map("_id")
+  count Int @default(0)
+  expiresAt DateTime
+  @@index([expiresAt], map: "UsageBucket_expiry")
+}
+
+model ResourceLease {
+  id String @id @map("_id")
+  token String
+  expiresAt DateTime
+  @@index([expiresAt], map: "ResourceLease_expiry")
+}
+
+model AiGeneration {
+  id String @id @map("_id")
+  userId String
+  playgroundId String
+  status String
+  token String
+  leaseUntil DateTime
+  expiresAt DateTime
+  result String?
+  playground Playground @relation(fields: [playgroundId], references: [id], onDelete: Cascade)
+  @@index([playgroundId], map: "AiGeneration_playground")
+  @@index([expiresAt], map: "AiGeneration_expiry")
+}

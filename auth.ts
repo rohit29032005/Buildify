@@ -1,120 +1,52 @@
-import NextAuth from "next-auth"
-import { PrismaAdapter } from "@auth/prisma-adapter"
+import NextAuth from "next-auth";
+import { cookies } from "next/headers";
+import authConfig from "./auth.config";
+import { getUserById } from "./modules/auth/data";
+import { authAdapter } from "./modules/auth/lib/adapter";
+import { authorizeOAuthSignIn } from "./modules/auth/lib/account-policy";
+import { validateSessionToken } from "./modules/auth/lib/session-policy";
+import { linkCookieName, linkCookieOptions, verifyLinkIntent, type LinkProvider } from "./lib/auth-link-intent";
+import { isAuthenticatedSession } from "./lib/auth-session";
 
-import authConfig from "./auth.config"
-import { db } from "./lib/db";
-import { getAccountByUserId, getUserById } from "./modules/auth/actions";
-
-
- 
-
- 
 export const { auth, handlers, signIn, signOut } = NextAuth({
-  callbacks: {
-    /**
-     * Handle user creation and account linking after a successful sign-in
-     */
-    async signIn({ user, account, profile }) {
-      if (!user || !account) return false;
-
-      // Check if the user already exists
-      const existingUser = await db.user.findUnique({
-        where: { email: user.email! },
-      });
-
-      // If user does not exist, create a new one
-      if (!existingUser) {
-        const newUser = await db.user.create({
-          data: {
-            email: user.email!,
-            name: user.name,
-            image: user.image,
-           
-            accounts: {
-              // @ts-ignore
-              create: {
-                type: account.type,
-                provider: account.provider,
-                providerAccountId: account.providerAccountId,
-                refreshToken: account.refresh_token,
-                accessToken: account.access_token,
-                expiresAt: account.expires_at,
-                tokenType: account.token_type,
-                scope: account.scope,
-                idToken: account.id_token,
-                sessionState: account.session_state,
-              },
-            },
-          },
-        });
-
-        if (!newUser) return false; // Return false if user creation fails
-      } else {
-        // Link the account if user exists
-        const existingAccount = await db.account.findUnique({
-          where: {
-            provider_providerAccountId: {
-              provider: account.provider,
-              providerAccountId: account.providerAccountId,
-            },
-          },
-        });
-
-        // If the account does not exist, create it
-        if (!existingAccount) {
-          await db.account.create({
-            data: {
-              userId: existingUser.id,
-              type: account.type,
-              provider: account.provider,
-              providerAccountId: account.providerAccountId,
-              refreshToken: account.refresh_token,
-              accessToken: account.access_token,
-              expiresAt: account.expires_at,
-              tokenType: account.token_type,
-              scope: account.scope,
-              idToken: account.id_token,
-              // @ts-ignore
-              sessionState: account.session_state,
-            },
-          });
-        }
-      }
-
-      return true;
-    },
-
-    async jwt({ token, user, account }) {
-      if(!token.sub) return token;
-      const existingUser = await getUserById(token.sub)
-
-      if(!existingUser) return token;
-
-      const exisitingAccount = await getAccountByUserId(existingUser.id);
-
-      token.name = existingUser.name;
-      token.email = existingUser.email;
-      token.role = existingUser.role;
-
-      return token;
-    },
-
-    async session({ session, token }) {
-      // Attach the user ID from the token to the session
-    if(token.sub  && session.user){
-      session.user.id = token.sub
-    } 
-
-    if(token.sub && session.user){
-      session.user.role = token.role
-    }
-
-    return session;
+  ...authConfig,
+  adapter: {
+    ...authAdapter,
+    async getUser(id) {
+      // Core's OAuth linking context must not trust a decoded but revoked cookie.
+      const session = await auth();
+      if (!isAuthenticatedSession(session) || session.user.id !== id) return null;
+      return authAdapter.getUser ? authAdapter.getUser(id) : null;
     },
   },
-  
   secret: process.env.AUTH_SECRET,
-  adapter: PrismaAdapter(db),
-  session: { strategy: "jwt" },
-  ...authConfig,
-})
+  callbacks: {
+    ...authConfig.callbacks,
+    async signIn({ user, account, profile }) {
+      if (!account || !["google", "github"].includes(account.provider)) return false;
+      const provider = account.provider as LinkProvider;
+      const jar = await cookies();
+      const cookie = jar.get(linkCookieName(provider));
+      if (cookie) jar.set(linkCookieName(provider), "", {
+        ...linkCookieOptions(provider), maxAge: 0,
+      });
+      const session = await auth();
+      return authorizeOAuthSignIn({
+        user, account, profile,
+        sessionUserId: isAuthenticatedSession(session) ? session.user.id : undefined,
+        sessionVersion: isAuthenticatedSession(session) ? session.user.sessionVersion : undefined,
+        linkIntent: cookie ? verifyLinkIntent(cookie.value, provider, process.env.AUTH_SECRET ?? process.env.NEXTAUTH_SECRET ?? "") : undefined,
+      });
+    },
+    async jwt({ token, user, account }) {
+      if (!token.sub) return null;
+      try {
+        const existingUser = await getUserById(token.sub);
+        return validateSessionToken(token, existingUser, Boolean(user && account));
+      } catch {
+        // Fail closed without logging provider credentials or connection strings.
+        throw new Error("Session verification is temporarily unavailable.");
+      }
+    },
+  },
+});

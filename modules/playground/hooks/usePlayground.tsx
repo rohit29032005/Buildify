@@ -1,108 +1,61 @@
-import { useState, useEffect, useCallback } from "react";
-import { toast } from "sonner";
-
+import { useState, useEffect, useCallback, useRef } from "react";
 import type { TemplateFolder } from "../lib/path-to-json";
 import { getPlaygroundById, SaveUpdatedCode } from "../actions";
+import { parseSavedTemplate, normalizeTemplateTree } from "../lib/project-tree";
+import type { SaveResult } from "../lib/save-types";
+import { withDeadline } from "@/lib/deadline";
 
-interface PlaygroundData {
-  id: string;
-  title?: string;
-  [key: string]: any;
-}
+interface PlaygroundData { id: string; title: string; }
 
-interface UsePlaygroundReturn {
-  playgroundData: PlaygroundData | null;
-  templateData: TemplateFolder | null;
-  isLoading: boolean;
-  error: string | null;
-  loadPlayground: () => Promise<void>;
-  saveTemplateData: (data: TemplateFolder) => Promise<void>;
-}
-
-export const usePlayground = (id: string): UsePlaygroundReturn => {
-  const [playgroundData, setPlaygroundData] = useState<PlaygroundData | null>(
-    null
-  );
+export function usePlayground(id: string) {
+  const [playgroundData, setPlaygroundData] = useState<PlaygroundData | null>(null);
   const [templateData, setTemplateData] = useState<TemplateFolder | null>(null);
+  const [revision, setRevision] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const requestId = useRef(0);
+  const pending = useRef<AbortController | null>(null);
 
   const loadPlayground = useCallback(async () => {
-    if (!id) return;
-
+    const request = ++requestId.current;
+    pending.current?.abort();
+    const controller = new AbortController(); pending.current = controller;
+    setIsLoading(true);
+    setError(null);
+    setTemplateData(null);
     try {
-      setIsLoading(true);
-      setError(null);
-
-      const data = await getPlaygroundById(id);
-
-      //   @ts-ignore
-      setPlaygroundData(data);
-      const rawContent = data?.templateFiles?.[0]?.content;
-
-      if (typeof rawContent === "string") {
-        const parsedContent = JSON.parse(rawContent);
-        setTemplateData(parsedContent);
-        toast.success("playground loaded successfully");
-        return;
+      const data = await withDeadline(getPlaygroundById(id), 20_000, controller.signal);
+      if (!data) throw new Error("Project not found or your session has expired.");
+      const saved = data.templateFiles[0];
+      let tree: TemplateFolder;
+      if (saved) tree = parseSavedTemplate(saved.content);
+      else if (data.starterFiles) tree = normalizeTemplateTree(data.starterFiles);
+      else {
+        const response = await fetch(`/api/template/${encodeURIComponent(id)}`, { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(20_000)]), cache: "no-store" });
+        if (!response.ok) throw new Error("The starter files could not be loaded.");
+        const starter = await response.json();
+        tree = normalizeTemplateTree(starter.templateJson);
       }
-
-      //   load template from api if not in saved content
-
-      const res = await fetch(`/api/template/${id}`);
-
-      if (!res.ok) throw new Error(`Failed to load template: ${res.status}`);
-
-      const templateRes = await res.json();
-
-      if (templateRes.templateJson && Array.isArray(templateRes.templateJson)) {
-        setTemplateData({
-          folderName: "Root",
-          items: templateRes.templateJson,
-        });
-      } else {
-        setTemplateData(
-          templateRes.templateJson || {
-            folderName: "Root",
-            items: [],
-          }
-        );
-      }
-      toast.success("Template loaded successfully");
-    } catch (error) {
-      console.error("Error loading playground:", error);
-      setError("Failed to load playground data");
-      toast.error("Failed to load playground data");
+      if (request !== requestId.current) return;
+      setPlaygroundData({ id: data.id, title: data.title });
+      setTemplateData(tree);
+      setRevision(saved?.revision ?? null);
+    } catch (failure) {
+      if (request === requestId.current) setError(failure instanceof Error ? failure.message : "Project could not be loaded.");
     } finally {
-      setIsLoading(false);
+      if (request === requestId.current) setIsLoading(false);
     }
   }, [id]);
 
+  const invalidateRequests = useCallback(() => { requestId.current++; pending.current?.abort(); pending.current = null; }, []);
+  useEffect(() => {
+    void loadPlayground();
+    return invalidateRequests;
+  }, [loadPlayground, invalidateRequests]);
 
+  // Persistence never replaces the current draft with an older acknowledged snapshot.
+  const saveTemplateData = useCallback((data: TemplateFolder, expectedRevision: string | null): Promise<SaveResult> =>
+    SaveUpdatedCode(id, data, expectedRevision), [id]);
 
-  const saveTemplateData = useCallback(async(data:TemplateFolder)=>{
-    try {
-          await SaveUpdatedCode(id, data);
-      setTemplateData(data);
-      toast.success("Changes saved successfully");
-    } catch (error) {
-         console.error("Error saving template data:", error);
-      toast.error("Failed to save changes");
-      throw error;
-    }
-  },[id])
-
-
-  useEffect(()=>{
-    loadPlayground()
-  },[loadPlayground])
-
-    return {
-    playgroundData,
-    templateData,
-    isLoading,
-    error,
-    loadPlayground,
-    saveTemplateData,
-  };
-};
+  return { playgroundData, templateData, revision, isLoading, error, loadPlayground, saveTemplateData };
+}

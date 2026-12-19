@@ -1,368 +1,67 @@
 "use client";
-import React, { useEffect, useState, useRef } from "react";
-
-import { transformToWebContainerFormat } from "../hooks/transformer";
-import { CheckCircle, Loader2, XCircle } from "lucide-react";
+import { useCallback, useEffect, useState, useRef } from "react";
+import dynamic from "next/dynamic";
+import type { WebContainer } from "@webcontainer/api";
+import type { TemplateFolder } from "@/modules/playground/lib/path-to-json";
+import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
+import type { TerminalRef } from "./terminal";
+import { startPreviewSetup } from "../lib/preview-setup";
 
-import { WebContainer } from "@webcontainer/api";
-import { TemplateFolder } from "@/modules/playground/lib/path-to-json";
-import TerminalComponent from "./terminal";
+const TerminalComponent = dynamic(() => import("./terminal"), { ssr: false, loading: () => <p className="p-3 text-sm">Loading terminal...</p> });
 
-interface WebContainerPreviewProps {
+interface Props {
   templateData: TemplateFolder;
   serverUrl: string | null;
   isLoading: boolean;
   error: string | null;
   instance: WebContainer | null;
   writeFileSync: (path: string, content: string) => Promise<void>;
-  forceResetup?: boolean; // Optional prop to force re-setup
+  mountProject: (tree: TemplateFolder) => Promise<void>;
+  restart: () => void;
+  pause: () => void;
+  enabled: boolean;
 }
-const WebContainerPreview = ({
-  templateData,
-  error,
-  instance,
-  isLoading,
-  serverUrl,
-  writeFileSync,
-  forceResetup = false,
-}: WebContainerPreviewProps) => {
-  const [previewUrl, setPreviewUrl] = useState<string>("");
-  const [loadingState, setLoadingState] = useState({
-    transforming: false,
-    mounting: false,
-    installing: false,
-    starting: false,
-    ready: false,
-  });
-  const [currentStep, setCurrentStep] = useState(0);
-  const totalSteps = 4;
+
+export default function WebContainerPreview({ templateData, instance, isLoading, error, mountProject, restart, pause, enabled }: Props) {
+  const [previewUrl, setPreviewUrl] = useState("");
+  const [step, setStep] = useState(0);
   const [setupError, setSetupError] = useState<string | null>(null);
-  const [isSetupComplete, setIsSetupComplete] = useState(false);
-  const [isSetupInProgress, setIsSetupInProgress] = useState(false);
-
-  const terminalRef = useRef<any>(null);
-
-  // Reset setup state when forceResetup changes
-  useEffect(() => {
-    if (forceResetup) {
-      setIsSetupComplete(false);
-      setIsSetupInProgress(false);
-      setPreviewUrl("");
-      setCurrentStep(0);
-      setLoadingState({
-        transforming: false,
-        mounting: false,
-        installing: false,
-        starting: false,
-        ready: false,
-      });
-    }
-  }, [forceResetup]);
-
-  useEffect(() => {
-    async function setupContainer() {
-      if (!instance || isSetupComplete || isSetupInProgress) return;
-
-      try {
-        setIsSetupInProgress(true);
-        setSetupError(null);
-
-        try {
-          const packageJsonExists = await instance.fs.readFile(
-            "package.json",
-            "utf8"
-          );
-
-          if (packageJsonExists) {
-            // Files are already mounted, just reconnect to existing server
-            if (terminalRef.current?.writeToTerminal) {
-              terminalRef.current.writeToTerminal(
-                "🔄 Reconnecting to existing WebContainer session...\r\n"
-              );
-            }
-
-            instance.on("server-ready", (port: number, url: string) => {
-              if (terminalRef.current?.writeToTerminal) {
-                terminalRef.current.writeToTerminal(
-                  `🌐 Reconnected to server at ${url}\r\n`
-                );
-              }
-
-              setPreviewUrl(url);
-              setLoadingState((prev) => ({
-                ...prev,
-                starting: false,
-                ready: true,
-              }));
-            });
-
-            setCurrentStep(4);
-            setLoadingState((prev) => ({ ...prev, starting: true }));
-            return;
-          }
-        } catch (error) {}
-
-        // Step-1 transform data
-        setLoadingState((prev) => ({ ...prev, transforming: true }));
-        setCurrentStep(1);
-        // Write to terminal
-        if (terminalRef.current?.writeToTerminal) {
-          terminalRef.current.writeToTerminal(
-            "🔄 Transforming template data...\r\n"
-          );
-        }
-
-        // @ts-ignore
-        const files = transformToWebContainerFormat(templateData);
-        setLoadingState((prev) => ({
-          ...prev,
-          transforming: false,
-          mounting: true,
-        }));
-        setCurrentStep(2);
-
-        //  Step-2 Mount Files
-
-        if (terminalRef.current?.writeToTerminal) {
-          terminalRef.current.writeToTerminal(
-            "📁 Mounting files to WebContainer...\r\n"
-          );
-        }
-        await instance.mount(files);
-
-        if (terminalRef.current?.writeToTerminal) {
-          terminalRef.current.writeToTerminal(
-            "✅ Files mounted successfully\r\n"
-          );
-        }
-        setLoadingState((prev) => ({
-          ...prev,
-          mounting: false,
-          installing: true,
-        }));
-        setCurrentStep(3);
-
-        // Step-3 Install dependencies
-
-        if (terminalRef.current?.writeToTerminal) {
-          terminalRef.current.writeToTerminal(
-            "📦 Installing dependencies...\r\n"
-          );
-        }
-
-        const installProcess = await instance.spawn("npm", ["install"]);
-
-        installProcess.output.pipeTo(
-          new WritableStream({
-            write(data) {
-              if (terminalRef.current?.writeToTerminal) {
-                terminalRef.current.writeToTerminal(data);
-              }
-            },
-          })
-        );
-
-        const installExitCode = await installProcess.exit;
-
-        if (installExitCode !== 0) {
-          throw new Error(
-            `Failed to install dependencies. Exit code: ${installExitCode}`
-          );
-        }
-
-        if (terminalRef.current?.writeToTerminal) {
-          terminalRef.current.writeToTerminal(
-            "✅ Dependencies installed successfully\r\n"
-          );
-        }
-
-        setLoadingState((prev) => ({
-          ...prev,
-          installing: false,
-          starting: true,
-        }));
-        setCurrentStep(4);
-
-        // STEP-4 Start The Server
-
-        if (terminalRef.current?.writeToTerminal) {
-          terminalRef.current.writeToTerminal(
-            "🚀 Starting development server...\r\n"
-          );
-        }
-
-        instance.on("server-ready", (port: number, url: string) => {
-          if (terminalRef.current?.writeToTerminal) {
-            terminalRef.current.writeToTerminal(
-              `🌐 Server ready at ${url}\r\n`
-            );
-          }
-          setPreviewUrl(url);
-          setLoadingState((prev) => ({
-            ...prev,
-            starting: false,
-            ready: true,
-          }));
-          setIsSetupComplete(true);
-          setIsSetupInProgress(false);
-        });
-
-        const startProcess = await instance.spawn("npm", ["run", "start"]);
-
-        // Handle start process output - stream to terminal
-        startProcess.output.pipeTo(
-          new WritableStream({
-            write(data) {
-              if (terminalRef.current?.writeToTerminal) {
-                terminalRef.current.writeToTerminal(data);
-              }
-            },
-          })
-        );
-      } catch (err) {
-        console.error("Error setting up container:", err);
-        const errorMessage = err instanceof Error ? err.message : String(err);
-        if (terminalRef.current?.writeToTerminal) {
-          terminalRef.current.writeToTerminal(`❌ Error: ${errorMessage}\r\n`);
-        }
-        setSetupError(errorMessage);
-        setIsSetupInProgress(false);
-        setLoadingState({
-          transforming: false,
-          mounting: false,
-          installing: false,
-          starting: false,
-          ready: false,
-        });
-      }
-    }
-
-    setupContainer();
-  }, [instance, templateData, isSetupComplete, isSetupInProgress]);
-
-  useEffect(() => {
-    return () => {};
+  const terminal = useRef<TerminalRef>(null);
+  const pendingOutput = useRef("");
+  const bindTerminal = useCallback((value: TerminalRef | null) => {
+    terminal.current = value;
+    if (value && pendingOutput.current) { value.writeToTerminal(pendingOutput.current); pendingOutput.current = ""; }
   }, []);
+  const latestTree = useRef(templateData);
+  latestTree.current = templateData;
+  useEffect(() => {
+    setPreviewUrl(""); setSetupError(null); setStep(0); pendingOutput.current = "";
+    if (!instance) return;
+    const setup = startPreviewSetup({ instance, mount: () => mountProject(latestTree.current),
+      onStep: setStep, onReady: setPreviewUrl,
+      onOutput: (text) => {
+        if (terminal.current) terminal.current.writeToTerminal(text);
+        else pendingOutput.current = (pendingOutput.current + text).slice(-65_536);
+      }, onError: setSetupError });
+    return () => setup.dispose();
+  }, [instance, mountProject]);
 
-  if (isLoading) {
-    return (
-      <div className="h-full flex items-center justify-center">
-        <div className="text-center space-y-4 max-w-md p-6 rounded-lg bg-gray-50 dark:bg-gray-900">
-          <Loader2 className="h-10 w-10 animate-spin text-primary mx-auto" />
-          <h3 className="text-lg font-medium">Initializing WebContainer</h3>
-          <p className="text-sm text-gray-500 dark:text-gray-400">
-            Setting up the environment for your project...
-          </p>
-        </div>
+  return <div className="flex h-full w-full flex-col">
+    <div className="flex items-center justify-between border-b px-3 py-2 text-sm">
+      <span>Preview</span><div className="flex gap-2">
+        {enabled && <Button size="sm" variant="outline" onClick={pause}>Pause preview</Button>}
+        <Button size="sm" variant="outline" onClick={restart}>{enabled ? "Restart preview" : "Start preview"}</Button>
       </div>
-    );
-  }
-
-  if (error || setupError) {
-    return (
-      <div className="h-full flex items-center justify-center">
-        <div className="bg-red-50 dark:bg-red-900/20 text-red-600 dark:text-red-400 p-6 rounded-lg max-w-md">
-          <div className="flex items-center gap-2 mb-3">
-            <XCircle className="h-5 w-5" />
-            <h3 className="font-semibold">Error</h3>
-          </div>
-          <p className="text-sm">{error || setupError}</p>
-        </div>
-      </div>
-    );
-  }
-  const getStepIcon = (stepIndex: number) => {
-    if (stepIndex < currentStep) {
-      return <CheckCircle className="h-5 w-5 text-green-500" />;
-    } else if (stepIndex === currentStep) {
-      return <Loader2 className="h-5 w-5 animate-spin text-blue-500" />;
-    } else {
-      return <div className="h-5 w-5 rounded-full border-2 border-gray-300" />;
-    }
-  };
-
-  const getStepText = (stepIndex: number, label: string) => {
-    const isActive = stepIndex === currentStep;
-    const isComplete = stepIndex < currentStep;
-
-    return (
-      <span
-        className={`text-sm font-medium ${
-          isComplete
-            ? "text-green-600"
-            : isActive
-            ? "text-blue-600"
-            : "text-gray-500"
-        }`}
-      >
-        {label}
-      </span>
-    );
-  };
-
-  return (
-    <div className="h-full w-full flex flex-col">
-      {!previewUrl ? (
-        <div className="h-full flex flex-col">
-          <div className="w-full max-w-md p-6 m-5 rounded-lg bg-white dark:bg-zinc-800 shadow-sm mx-auto">
-            <Progress
-              value={(currentStep / totalSteps) * 100}
-              className="h-2 mb-6"
-            />
-
-            <div className="space-y-4 mb-6">
-              <div className="flex items-center gap-3">
-                {getStepIcon(1)}
-                {getStepText(1, "Transforming template data")}
-              </div>
-              <div className="flex items-center gap-3">
-                {getStepIcon(2)}
-                {getStepText(2, "Mounting files")}
-              </div>
-              <div className="flex items-center gap-3">
-                {getStepIcon(3)}
-                {getStepText(3, "Installing dependencies")}
-              </div>
-              <div className="flex items-center gap-3">
-                {getStepIcon(4)}
-                {getStepText(4, "Starting development server")}
-              </div>
-            </div>
-          </div>
-
-          {/* Terminal */}
-          <div className="flex-1 p-4">
-            <TerminalComponent
-              ref={terminalRef}
-              webContainerInstance={instance}
-              theme="dark"
-              className="h-full"
-            />
-          </div>
-        </div>
-      ) : (
-        <div className="h-full flex flex-col">
-          <div className="flex-1">
-            <iframe
-              src={previewUrl}
-              className="w-full h-full border-none"
-              title="WebContainer Preview"
-            />
-          </div>
-
-          <div className="h-64 border-t">
-            <TerminalComponent
-              ref={terminalRef}
-              webContainerInstance={instance}
-              theme="dark"
-              className="h-full"
-            />
-          </div>
-        </div>
-      )}
     </div>
-  );
-};
-
-export default WebContainerPreview;
+    {!enabled ? <p className="flex-1 p-4 text-sm">Preview is paused. You can continue editing and saving.</p> : error || setupError ? <div role="alert" className="p-4 text-sm text-destructive">{error || setupError} Your project files are still in the editor.</div> :
+      previewUrl ? <iframe src={previewUrl} className="min-h-0 w-full flex-1 border-none" title="WebContainer Preview" /> :
+        <div role="status" className="flex min-h-24 flex-1 flex-col justify-center gap-3 p-6">
+          <Progress value={step * 100 / 3} />
+          <p>{isLoading ? "Initializing preview..." : ["Preparing preview...", "Mounting project files...", "Installing dependencies...", "Starting development server..."][step]}</p>
+        </div>}
+    {enabled && <div className="h-64 shrink-0 border-t">
+      <TerminalComponent ref={bindTerminal} webContainerInstance={instance ?? undefined} theme="dark" className="h-full" />
+    </div>}
+  </div>;
+}

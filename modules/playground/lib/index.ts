@@ -1,47 +1,17 @@
-import { TemplateFile, TemplateFolder } from "./path-to-json";
+import type { TemplateFile, TemplateFolder } from "./path-to-json";
+import { fileName, findFileByPath, flattenFiles } from "./project-tree";
 
-export function findFilePath(
-  file: TemplateFile,
-  folder: TemplateFolder,
-  pathSoFar: string[] = []
-): string | null {
-  for (const item of folder.items) {
-    if ("folderName" in item) {
-      const res = findFilePath(file, item, [...pathSoFar, item.folderName]);
-      if (res) return res;
-    } else {
-      if (
-        item.filename === file.filename &&
-        item.fileExtension === file.fileExtension
-      ) {
-        return [
-          ...pathSoFar,
-          item.filename + (item.fileExtension ? "." + item.fileExtension : ""),
-        ].join("/");
-      }
-    }
-  }
-  return null;
+export function findFilePath(file: TemplateFile & { path?: string }, folder: TemplateFolder): string | null {
+  if (file.path && findFileByPath(folder, file.path)) return file.path;
+  const entries = flattenFiles(folder);
+  const byIdentity = entries.find((entry) => entry.file === file);
+  if (byIdentity) return byIdentity.path;
+  const matches = entries.filter((entry) => fileName(entry.file) === fileName(file));
+  return matches.length === 1 ? matches[0].path : null;
 }
 
-
-
-/**
- * Generates a unique file ID based on file location in folder structure
- * @param file The template file
- * @param rootFolder The root template folder containing all files
- * @returns A unique file identifier including full path
- */
-export const generateFileId = (file: TemplateFile, rootFolder: TemplateFolder): string => {
-  // Find the file's path in the folder structure
-  const path = findFilePath(file, rootFolder)?.replace(/^\/+/, '') || '';
-  
-  // Handle empty/undefined file extension
-  const extension = file.fileExtension?.trim();
-  const extensionSuffix = extension ? `.${extension}` : '';
-
-  // Combine path and filename
-  return path
-    ? `${path}/${file.filename}${extensionSuffix}`
-    : `${file.filename}${extensionSuffix}`;
+export function generateFileId(file: TemplateFile & { path?: string }, rootFolder: TemplateFolder): string {
+  const path = findFilePath(file, rootFolder);
+  if (!path) throw new Error("The file location is ambiguous. Select it again from the explorer.");
+  return path;
 }

@@ -2,13 +2,17 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   images:{
+    minimumCacheTTL: 3600,
+    deviceSizes: [640],
+    imageSizes: [32, 48, 64, 96, 128, 256],
     remotePatterns:[
       {
         protocol:"https",
-        hostname:"*",
+        hostname:"avatars.githubusercontent.com",
         port:'',
         pathname:"/**"
-      }
+      },
+      { protocol: "https", hostname: "*.googleusercontent.com", port: "", pathname: "/**" }
     ]
   },
   async headers() {
@@ -17,6 +21,9 @@ const nextConfig: NextConfig = {
         // Apply to all routes
         source: '/:path*',
         headers: [
+          { key: 'X-Content-Type-Options', value: 'nosniff' },
+          { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
+          { key: 'Content-Security-Policy', value: "frame-ancestors 'self'; base-uri 'self'; object-src 'none'" },
           {
             key: 'Cross-Origin-Opener-Policy',
             value: 'same-origin',

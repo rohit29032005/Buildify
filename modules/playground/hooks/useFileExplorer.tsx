@@ -1,476 +1,165 @@
 import { create } from "zustand";
 import { toast } from "sonner";
+import type { TemplateFile, TemplateFolder } from "../lib/path-to-json";
+import { findFilePath } from "../lib";
+import { fileName, findFileByPath, normalizeTemplateTree, isSafeSegment, updateFileAtPath } from "../lib/project-tree";
 
-import { TemplateFile, TemplateFolder } from "../lib/path-to-json";
-
-import { generateFileId } from "../lib";
-
-interface OpenFile extends TemplateFile {
+export interface OpenFile extends TemplateFile {
   id: string;
+  path: string;
   hasUnsavedChanges: boolean;
-  content: string;
   originalContent: string;
 }
+type SaveTree = (data: TemplateFolder) => Promise<void>;
+type WriteFile = (path: string, content: string) => Promise<void>;
+type Container = { fs: { mkdir: (path: string, options: { recursive: true }) => Promise<unknown> } } | null;
 
 interface FileExplorerState {
-  playgroundId: string;
-  templateData: TemplateFolder | null;
-  openFiles: OpenFile[];
-  activeFileId: string | null;
-  editorContent: string;
-
-  //   Setter Functions
+  ownerId: string; playgroundId: string;
+  templateData: TemplateFolder | null; explorerTree: TemplateFolder | null; openFiles: OpenFile[];
+  activeFileId: string | null; editorContent: string;
+  setScope: (ownerId: string, playgroundId: string) => void;
+  resetScope: (ownerId: string, playgroundId: string) => void;
   setPlaygroundId: (id: string) => void;
   setTemplateData: (data: TemplateFolder | null) => void;
   setEditorContent: (content: string) => void;
   setOpenFiles: (files: OpenFile[]) => void;
-  setActiveFileId: (fileId: string | null) => void;
-
-  //   Functions
-  openFile: (file: TemplateFile) => void;
-  closeFile: (fileId: string) => void;
+  setActiveFileId: (id: string | null) => void;
+  openFile: (file: TemplateFile, path?: string) => void;
+  closeFile: (id: string) => void;
   closeAllFiles: () => void;
-
-  // File explorer methods
-   handleAddFile: (
-    newFile: TemplateFile,
-    parentPath: string,
-    writeFileSync: (filePath: string, content: string) => Promise<void>,
-    instance: any,
-    saveTemplateData: (data: TemplateFolder) => Promise<void>
-  ) => Promise<void>;
-
-  handleAddFolder: (
-    newFolder: TemplateFolder, 
-    parentPath: string, 
-    instance: any, 
-    saveTemplateData: (data: TemplateFolder) => Promise<void>
-  ) => Promise<void>;
-
-  handleDeleteFile: (
-    file: TemplateFile, 
-    parentPath: string, 
-    saveTemplateData: (data: TemplateFolder) => Promise<void>
-  ) => Promise<void>;
-  handleDeleteFolder: (
-    folder: TemplateFolder,
-    parentPath: string,
-    saveTemplateData: (data: TemplateFolder) => Promise<void>
-  ) => Promise<void>;
-  handleRenameFile: (
-    file: TemplateFile,
-    newFilename: string,
-    newExtension: string,
-    parentPath: string,
-    saveTemplateData: (data: TemplateFolder) => Promise<void>
-  ) => Promise<void>;
-  handleRenameFolder: (
-    folder: TemplateFolder,
-    newFolderName: string,
-    parentPath: string,
-    saveTemplateData: (data: TemplateFolder) => Promise<void>
-  ) => Promise<void>;
-  
-  updateFileContent: (fileId: string, content: string) => void;
-  markFilesSaved: () => void;
+  updateFileContent: (id: string, content: string) => void;
+  markFilesSaved: (snapshot: TemplateFolder) => void;
+  handleAddFile: (file: TemplateFile, parent: string, write: WriteFile, instance: Container, save: SaveTree) => Promise<void>;
+  handleAddFolder: (folder: TemplateFolder, parent: string, instance: Container, save: SaveTree) => Promise<void>;
+  handleDeleteFile: (file: TemplateFile, parent: string, save: SaveTree) => Promise<void>;
+  handleDeleteFolder: (folder: TemplateFolder, parent: string, save: SaveTree) => Promise<void>;
+  handleRenameFile: (file: TemplateFile, name: string, extension: string, parent: string, save: SaveTree) => Promise<void>;
+  handleRenameFolder: (folder: TemplateFolder, name: string, parent: string, save: SaveTree) => Promise<void>;
 }
 
-// @ts-ignore
-export const useFileExplorer = create<FileExplorerState>((set, get) => ({
-  templateData: null,
-  playgroundId: "",
-  openFiles: [] satisfies OpenFile[],
-  activeFileId: null,
-  editorContent: "",
+const empty = () => ({ ownerId: "", playgroundId: "", templateData: null, explorerTree: null, openFiles: [] as OpenFile[], activeFileId: null, editorContent: "" });
+const join = (parent: string, name: string) => parent ? parent + "/" + name : name;
+function folderAt(tree: TemplateFolder, path: string): TemplateFolder {
+  let current = tree;
+  for (const name of path.split("/").filter(Boolean)) {
+    const next = current.items.find((item): item is TemplateFolder => "folderName" in item && item.folderName === name);
+    if (!next) throw new Error("Folder not found.");
+    current = next;
+  }
+  return current;
+}
 
-  setTemplateData: (data) => set({ templateData: data }),
-  setPlaygroundId(id) {
-    set({ playgroundId: id });
-  },
-  setEditorContent: (content) => set({ editorContent: content }),
-  setOpenFiles: (files) => set({ openFiles: files }),
-  setActiveFileId: (fileId) => set({ activeFileId: fileId }),
-
-  openFile: (file) => {
-    const fileId = generateFileId(file, get().templateData!);
-    const { openFiles } = get();
-    const existingFile = openFiles.find((f) => f.id === fileId);
-
-    if (existingFile) {
-      set({ activeFileId: fileId, editorContent: existingFile.content });
-      return;
-    }
-
-    const newOpenFile: OpenFile = {
-      ...file,
-      id: fileId,
-      hasUnsavedChanges: false,
-      content: file.content || "",
-      originalContent: file.content || "",
-    };
-
-    set((state) => ({
-      openFiles: [...state.openFiles, newOpenFile],
-      activeFileId: fileId,
-      editorContent: file.content || "",
-    }));
-  },
-
-  closeFile:(fileId)=>{
-    const {openFiles , activeFileId} = get();
-     const newFiles = openFiles.filter((f) => f.id !== fileId);
-
-      // If we're closing the active file, switch to another file or clear active
-    let newActiveFileId = activeFileId;
-    let newEditorContent = get().editorContent;
-
-    if(activeFileId === fileId){
-        if(newFiles.length > 0){
-              const lastFile = newFiles[newFiles.length - 1];
-        newActiveFileId = lastFile.id;
-        newEditorContent = lastFile.content;
-        }
-        else{
-            newActiveFileId = null;
-            newEditorContent = "";
-        }
-    }
-
-    set({
-        openFiles:newFiles,
-        activeFileId:newActiveFileId,
-        editorContent:newEditorContent
-    })
-    
-  },
-    closeAllFiles: () => {
-    set({
-      openFiles: [],
-      activeFileId: null,
-      editorContent: "",
+export const useFileExplorer = create<FileExplorerState>((set, get) => {
+  const sameScope = (owner: string, project: string) => get().ownerId === owner && get().playgroundId === project;
+  async function changeTree(change: (tree: TemplateFolder) => void, save: SaveTree, remap: (path: string) => string = (path) => path) {
+    const state = get();
+    if (!state.templateData) throw new Error("Project not loaded.");
+    const next = structuredClone(state.templateData);
+    change(next);
+    const tree = normalizeTemplateTree(next);
+    const openFiles = state.openFiles.flatMap((file) => {
+      const path = remap(file.id);
+      const current = findFileByPath(tree, path);
+      return current ? [{ ...file, ...current, id: path, path, hasUnsavedChanges: current.content !== file.originalContent }] : [];
     });
-  },
+    const activeFileId = state.activeFileId ? remap(state.activeFileId) : null;
+    const active = openFiles.find((file) => file.id === activeFileId) ?? openFiles[0];
+    set({ templateData: tree, explorerTree: tree, openFiles, activeFileId: active?.id ?? null, editorContent: active?.content ?? "" });
+    await save(tree);
+    return sameScope(state.ownerId, state.playgroundId);
+  }
 
-  handleAddFile:async(newFile , parentPath , writeFileSync , instance , saveTemplateData)=>{
-        const { templateData } = get();
-    if (!templateData) return;
-
-    try {
-      const updatedTemplateData = JSON.parse(JSON.stringify(templateData)) as TemplateFolder;
-      const pathParts = parentPath.split("/");
-      let currentFolder = updatedTemplateData;
-
-      for (const part of pathParts) {
-        if (part) {
-          const nextFolder = currentFolder.items.find(
-            (item) => "folderName" in item && item.folderName === part
-          ) as TemplateFolder;
-          if (nextFolder) currentFolder = nextFolder;
-        }
-      }
-
-      currentFolder.items.push(newFile);
-      set({ templateData: updatedTemplateData });
-      toast.success(`Created file: ${newFile.filename}.${newFile.fileExtension}`);
-
-      // Use the passed saveTemplateData function
-      await saveTemplateData(updatedTemplateData);
-
-      // Sync with web container
-      if (writeFileSync) {
-        const filePath = parentPath
-          ? `${parentPath}/${newFile.filename}.${newFile.fileExtension}`
-          : `${newFile.filename}.${newFile.fileExtension}`;
-        await writeFileSync(filePath, newFile.content || "");
-      }
-
-      get().openFile(newFile);
-    } catch (error) {
-      console.error("Error adding file:", error);
-      toast.error("Failed to create file");
-    }
-  },
-
-    handleAddFolder: async (newFolder, parentPath, instance, saveTemplateData) => {
-    const { templateData } = get();
-    if (!templateData) return;
-
-    try {
-      const updatedTemplateData = JSON.parse(JSON.stringify(templateData)) as TemplateFolder;
-      const pathParts = parentPath.split("/");
-      let currentFolder = updatedTemplateData;
-
-      for (const part of pathParts) {
-        if (part) {
-          const nextFolder = currentFolder.items.find(
-            (item) => "folderName" in item && item.folderName === part
-          ) as TemplateFolder;
-          if (nextFolder) currentFolder = nextFolder;
-        }
-      }
-
-      currentFolder.items.push(newFolder);
-      set({ templateData: updatedTemplateData });
-      toast.success(`Created folder: ${newFolder.folderName}`);
-
-      // Use the passed saveTemplateData function
-      await saveTemplateData(updatedTemplateData);
-
-      // Sync with web container
-      if (instance && instance.fs) {
-        const folderPath = parentPath
-          ? `${parentPath}/${newFolder.folderName}`
-          : newFolder.folderName;
-        await instance.fs.mkdir(folderPath, { recursive: true });
-      }
-    } catch (error) {
-      console.error("Error adding folder:", error);
-      toast.error("Failed to create folder");
-    }
-  },
-
-    handleDeleteFile: async (file, parentPath, saveTemplateData) => {
-    const { templateData, openFiles } = get();
-    if (!templateData) return;
-
-    try {
-      const updatedTemplateData = JSON.parse(
-        JSON.stringify(templateData)
-      ) as TemplateFolder;
-      const pathParts = parentPath.split("/");
-      let currentFolder = updatedTemplateData;
-
-      for (const part of pathParts) {
-        if (part) {
-          const nextFolder = currentFolder.items.find(
-            (item) => "folderName" in item && item.folderName === part
-          ) as TemplateFolder;
-          if (nextFolder) currentFolder = nextFolder;
-        }
-      }
-
-      currentFolder.items = currentFolder.items.filter(
-        (item) =>
-          !("filename" in item) ||
-          item.filename !== file.filename ||
-          item.fileExtension !== file.fileExtension
-      );
-
-      // Find and close the file if it's open
-      // Use the same ID generation logic as in openFile
-      const fileId = generateFileId(file, templateData);
-      const openFile = openFiles.find((f) => f.id === fileId);
-      
-      if (openFile) {
-        // Close the file using the closeFile method
-        get().closeFile(fileId);
-      }
-
-      set({ templateData: updatedTemplateData });
-
-      // Use the passed saveTemplateData function
-      await saveTemplateData(updatedTemplateData);
-      toast.success(`Deleted file: ${file.filename}.${file.fileExtension}`);
-    } catch (error) {
-      console.error("Error deleting file:", error);
-      toast.error("Failed to delete file");
-    }
-  },
-
-    handleDeleteFolder: async (folder, parentPath, saveTemplateData) => {
-    const { templateData } = get();
-    if (!templateData) return;
-
-    try {
-      const updatedTemplateData = JSON.parse(
-        JSON.stringify(templateData)
-      ) as TemplateFolder;
-      const pathParts = parentPath.split("/");
-      let currentFolder = updatedTemplateData;
-
-      for (const part of pathParts) {
-        if (part) {
-          const nextFolder = currentFolder.items.find(
-            (item) => "folderName" in item && item.folderName === part
-          ) as TemplateFolder;
-          if (nextFolder) currentFolder = nextFolder;
-        }
-      }
-
-      currentFolder.items = currentFolder.items.filter(
-        (item) =>
-          !("folderName" in item) || item.folderName !== folder.folderName
-      );
-
-      // Close all files in the deleted folder recursively
-      const closeFilesInFolder = (folder: TemplateFolder, currentPath: string = "") => {
-        folder.items.forEach((item) => {
-          if ("filename" in item) {
-            // Generate the correct file ID using the same logic as openFile
-            const fileId = generateFileId(item, templateData);
-            get().closeFile(fileId);
-          } else if ("folderName" in item) {
-            const newPath = currentPath ? `${currentPath}/${item.folderName}` : item.folderName;
-            closeFilesInFolder(item, newPath);
-          }
-        });
-      };
-      
-      closeFilesInFolder(folder, parentPath ? `${parentPath}/${folder.folderName}` : folder.folderName);
-
-      set({ templateData: updatedTemplateData });
-
-      // Use the passed saveTemplateData function
-      await saveTemplateData(updatedTemplateData);
-      toast.success(`Deleted folder: ${folder.folderName}`);
-    } catch (error) {
-      console.error("Error deleting folder:", error);
-      toast.error("Failed to delete folder");
-    }
-  },
-
-   handleRenameFile: async (
-    file,
-    newFilename,
-    newExtension,
-    parentPath,
-    saveTemplateData
-  ) => {
-    const { templateData, openFiles, activeFileId } = get();
-    if (!templateData) return;
-
-    // Generate old and new file IDs using the same logic as openFile
-    const oldFileId = generateFileId(file, templateData);
-    const newFile = { ...file, filename: newFilename, fileExtension: newExtension };
-    const newFileId = generateFileId(newFile, templateData);
-
-    try {
-      const updatedTemplateData = JSON.parse(
-        JSON.stringify(templateData)
-      ) as TemplateFolder;
-      const pathParts = parentPath.split("/");
-      let currentFolder = updatedTemplateData;
-
-      for (const part of pathParts) {
-        if (part) {
-          const nextFolder = currentFolder.items.find(
-            (item) => "folderName" in item && item.folderName === part
-          ) as TemplateFolder;
-          if (nextFolder) currentFolder = nextFolder;
-        }
-      }
-
-      const fileIndex = currentFolder.items.findIndex(
-        (item) =>
-          "filename" in item &&
-          item.filename === file.filename &&
-          item.fileExtension === file.fileExtension
-      );
-
-      if (fileIndex !== -1) {
-        const updatedFile = {
-          ...currentFolder.items[fileIndex],
-          filename: newFilename,
-          fileExtension: newExtension,
-        } as TemplateFile;
-        currentFolder.items[fileIndex] = updatedFile;
-
-        // Update open files with new ID and names
-        const updatedOpenFiles = openFiles.map((f) =>
-          f.id === oldFileId
-            ? {
-                ...f,
-                id: newFileId,
-                filename: newFilename,
-                fileExtension: newExtension,
-              }
-            : f
-        );
-
-        set({
-          templateData: updatedTemplateData,
-          openFiles: updatedOpenFiles,
-          activeFileId: activeFileId === oldFileId ? newFileId : activeFileId,
-        });
-
-        // Use the passed saveTemplateData function
-        await saveTemplateData(updatedTemplateData);
-        toast.success(`Renamed file to: ${newFilename}.${newExtension}`);
-      }
-    } catch (error) {
-      console.error("Error renaming file:", error);
-      toast.error("Failed to rename file");
-    }
-  },
-
-  
-  handleRenameFolder: async (folder, newFolderName, parentPath, saveTemplateData) => {
-    const { templateData } = get();
-    if (!templateData) return;
-
-    try {
-      const updatedTemplateData = JSON.parse(
-        JSON.stringify(templateData)
-      ) as TemplateFolder;
-      const pathParts = parentPath.split("/");
-      let currentFolder = updatedTemplateData;
-
-      for (const part of pathParts) {
-        if (part) {
-          const nextFolder = currentFolder.items.find(
-            (item) => "folderName" in item && item.folderName === part
-          ) as TemplateFolder;
-          if (nextFolder) currentFolder = nextFolder;
-        }
-      }
-
-      const folderIndex = currentFolder.items.findIndex(
-        (item) => "folderName" in item && item.folderName === folder.folderName
-      );
-
-      if (folderIndex !== -1) {
-        const updatedFolder = {
-          ...currentFolder.items[folderIndex],
-          folderName: newFolderName,
-        } as TemplateFolder;
-        currentFolder.items[folderIndex] = updatedFolder;
-
-        set({ templateData: updatedTemplateData });
-
-        // Use the passed saveTemplateData function
-        await saveTemplateData(updatedTemplateData);
-        toast.success(`Renamed folder to: ${newFolderName}`);
-      }
-    } catch (error) {
-      console.error("Error renaming folder:", error);
-      toast.error("Failed to rename folder");
-    }
-  },
-
- updateFileContent: (fileId, content) => {
-    set((state) => ({
-      openFiles: state.openFiles.map((file) =>
-        file.id === fileId
-          ? {
-              ...file,
-              content,
-              hasUnsavedChanges: content !== file.originalContent,
-            }
-          : file
-      ),
-      editorContent:
-        fileId === state.activeFileId ? content : state.editorContent,
-    }));
-  },
-
-  markFilesSaved: () => {
-    set((state) => ({
-      openFiles: state.openFiles.map((file) => ({
-        ...file,
-        originalContent: file.content,
-        hasUnsavedChanges: false,
-      })),
-    }));
-  },
-
-}));
+  return {
+    ...empty(),
+    setScope(ownerId, playgroundId) {
+      if (!sameScope(ownerId, playgroundId)) set({ ...empty(), ownerId, playgroundId });
+    },
+    resetScope(ownerId, playgroundId) { if (sameScope(ownerId, playgroundId)) set(empty()); },
+    setPlaygroundId(playgroundId) { get().setScope(get().ownerId, playgroundId); },
+    setTemplateData(data) { const tree = data ? normalizeTemplateTree(data) : null; set({ templateData: tree, explorerTree: tree }); },
+    setEditorContent: (editorContent) => set({ editorContent }),
+    setOpenFiles: (openFiles) => set({ openFiles }),
+    setActiveFileId(id) {
+      const file = get().openFiles.find((entry) => entry.id === id);
+      set({ activeFileId: file?.id ?? null, editorContent: file?.content ?? "" });
+    },
+    openFile(file, explicitPath) {
+      const state = get();
+      if (!state.templateData) return;
+      const path = explicitPath ?? findFilePath(file, state.templateData);
+      const stored = path ? findFileByPath(state.templateData, path) : null;
+      if (!path || !stored) throw new Error("Select this file again from the explorer.");
+      const existing = state.openFiles.find((entry) => entry.id === path);
+      const opened: OpenFile = existing ?? { ...stored, id: path, path, originalContent: stored.content, hasUnsavedChanges: false };
+      set({ openFiles: existing ? state.openFiles : [...state.openFiles, opened], activeFileId: path, editorContent: opened.content });
+    },
+    closeFile(id) {
+      const state = get();
+      const openFiles = state.openFiles.filter((file) => file.id !== id);
+      const active = openFiles.find((file) => file.id === state.activeFileId) ?? openFiles.at(-1);
+      set({ openFiles, activeFileId: active?.id ?? null, editorContent: active?.content ?? "" });
+    },
+    closeAllFiles: () => set({ openFiles: [], activeFileId: null, editorContent: "" }),
+    updateFileContent(id, content) {
+      const state = get();
+      if (!state.templateData) return;
+      const templateData = updateFileAtPath(state.templateData, id, content);
+      if (templateData === state.templateData) return;
+      set({
+        templateData,
+        openFiles: state.openFiles.map((file) => file.id === id ? { ...file, content, hasUnsavedChanges: content !== file.originalContent } : file),
+        editorContent: state.activeFileId === id ? content : state.editorContent,
+      });
+    },
+    markFilesSaved(snapshot) {
+      set((state) => ({ openFiles: state.openFiles.map((file) => {
+        const saved = findFileByPath(snapshot, file.id);
+        return saved ? { ...file, originalContent: saved.content, hasUnsavedChanges: file.content !== saved.content } : file;
+      }) }));
+    },
+    async handleAddFile(file, parent, write, _instance, save) {
+      const scope = get();
+      const path = join(parent, fileName(file));
+      const current = await changeTree((tree) => folderAt(tree, parent).items.push({ filename: file.filename, fileExtension: file.fileExtension, content: file.content }), save);
+      if (!current) return;
+      await write(path, file.content);
+      if (sameScope(scope.ownerId, scope.playgroundId)) get().openFile(file, path);
+    },
+    async handleAddFolder(folder, parent, instance, save) {
+      const current = await changeTree((tree) => folderAt(tree, parent).items.push(folder), save);
+      if (current && instance) await instance.fs.mkdir(join(parent, folder.folderName), { recursive: true });
+    },
+    async handleDeleteFile(file, parent, save) {
+      const current = await changeTree((tree) => {
+        const folder = folderAt(tree, parent);
+        folder.items = folder.items.filter((item) => !("filename" in item) || fileName(item) !== fileName(file));
+      }, save);
+      if (current) toast.success("File deleted.");
+    },
+    async handleDeleteFolder(folder, parent, save) {
+      const current = await changeTree((tree) => {
+        const target = folderAt(tree, parent);
+        target.items = target.items.filter((item) => !("folderName" in item) || item.folderName !== folder.folderName);
+      }, save);
+      if (current) toast.success("Folder deleted.");
+    },
+    async handleRenameFile(file, name, extension, parent, save) {
+      if (!isSafeSegment(name) || (extension !== "" && !isSafeSegment(extension))) throw new Error("Invalid file name.");
+      const oldPath = join(parent, fileName(file));
+      const nextPath = join(parent, fileName({ ...file, filename: name, fileExtension: extension }));
+      await changeTree((tree) => {
+        const target = findFileByPath(tree, oldPath);
+        if (!target) throw new Error("File not found.");
+        target.filename = name; target.fileExtension = extension;
+      }, save, (path) => path === oldPath ? nextPath : path);
+    },
+    async handleRenameFolder(folder, name, parent, save) {
+      if (!isSafeSegment(name)) throw new Error("Invalid folder name.");
+      const oldPath = join(parent, folder.folderName);
+      const nextPath = join(parent, name);
+      await changeTree((tree) => { folderAt(tree, oldPath).folderName = name; }, save,
+        (path) => path.startsWith(oldPath + "/") ? nextPath + path.slice(oldPath.length) : path);
+    },
+  };
+});

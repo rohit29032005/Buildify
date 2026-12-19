@@ -5,7 +5,7 @@
  */
 
 export const publicRoutes: string[] = [
-   
+    "/privacy", "/terms", "/help",
 ]
 
 /**

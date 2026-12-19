@@ -47,7 +47,6 @@ import {
 } from "@/components/ui/dropdown-menu";
 import "katex/dist/katex.min.css";
 import Image from "next/image";
-import Stream from "stream";
 
 interface ChatMessage {
     role: "user" | "assistant";
@@ -153,7 +152,7 @@ export const AIChatSidePanel: React.FC<AIChatSidePanelProps> = ({
         }
     };
 
-   const handleSendMessage = async (e: React.FormEvent) => {
+   const handleSendMessage = async (e: Pick<React.SyntheticEvent, "preventDefault">) => {
     e.preventDefault();
     if (!input.trim() || isLoading) return;
 
@@ -354,7 +353,7 @@ export const AIChatSidePanel: React.FC<AIChatSidePanelProps> = ({
                         {/* Enhanced Controls */}
                         <Tabs
                             value={chatMode}
-                            onValueChange={(value: string) => setChatMode(value as any)}
+                            onValueChange={(value: string) => { if (value === "chat" || value === "review" || value === "fix" || value === "optimize") setChatMode(value); }}
                             className="px-6"
                         >
                             <div className="flex items-center justify-between mb-4">
@@ -512,7 +511,7 @@ export const AIChatSidePanel: React.FC<AIChatSidePanelProps> = ({
                                                     remarkPlugins={[remarkGfm, remarkMath]}
                                                     rehypePlugins={[rehypeKatex]}
                                                     components={{
-                                                        code: ({ children, className, inline }: any) => {
+                                                        code: ({ children, className, inline }: React.ComponentPropsWithoutRef<"code"> & { inline?: boolean }) => {
                                                             if (inline) {
                                                                 return (
                                                                     <code className="bg-zinc-800 px-1 py-0.5 rounded text-sm">
@@ -618,7 +617,7 @@ export const AIChatSidePanel: React.FC<AIChatSidePanelProps> = ({
                                     onChange={(e) => setInput(e.target.value)}
                                     onKeyDown={(e) => {
                                         if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
-                                            handleSendMessage(e as any);
+                                            void handleSendMessage(e);
                                         }
                                     }}
                                     disabled={isLoading}

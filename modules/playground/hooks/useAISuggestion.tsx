@@ -1,4 +1,5 @@
-import { isLastDayOfMonth } from "date-fns";
+import type { editor as MonacoEditor } from "monaco-editor";
+import type { Monaco } from "@monaco-editor/react";
 import { useState, useCallback } from "react";
 
 
@@ -12,10 +13,10 @@ interface AISuggestionsState {
 
 interface UseAISuggestionsReturn extends AISuggestionsState {
     toggleEnabled: () => void;
-    fetchSuggestion: (type: string, editor: any) => Promise<void>;
-    acceptSuggestion: (editor: any, monaco: any) => void;
-    rejectSuggestion: (editor: any) => void;
-    clearSuggestion: (editor: any) => void;
+    fetchSuggestion: (type: string, editor: MonacoEditor.IStandaloneCodeEditor | null) => Promise<void>;
+    acceptSuggestion: (editor: MonacoEditor.IStandaloneCodeEditor | null, monaco: Monaco) => void;
+    rejectSuggestion: (editor: MonacoEditor.IStandaloneCodeEditor | null) => void;
+    clearSuggestion: (editor: MonacoEditor.IStandaloneCodeEditor | null) => void;
 }
 
 export const useAISuggestions = (): UseAISuggestionsReturn => {
@@ -31,7 +32,7 @@ export const useAISuggestions = (): UseAISuggestionsReturn => {
         setState((prev) => ({ ...prev, isEnabled: !prev.isEnabled }))
     }, [])
 
-    const fetchSuggestion = useCallback(async (type: string, editor: any) => {
+    const fetchSuggestion = useCallback(async (type: string, editor: MonacoEditor.IStandaloneCodeEditor | null) => {
         setState((currentState) => {
 
             if (!currentState.isEnabled) {
@@ -98,8 +99,7 @@ export const useAISuggestions = (): UseAISuggestionsReturn => {
     }, [])
 
 
-    const acceptSuggestion = useCallback(() => {
-        (editor: any, monaco: any) => {
+    const acceptSuggestion = useCallback((editor: MonacoEditor.IStandaloneCodeEditor | null, monaco: Monaco) => {
             setState((currentState) => {
                 if (!currentState.suggestion || !currentState.position || !editor || !monaco) {
                     return currentState;
@@ -127,10 +127,9 @@ export const useAISuggestions = (): UseAISuggestionsReturn => {
                     decoration:[]
                 }
             })
-        }
     }, [])
 
-    const rejectSuggestion = useCallback((editor:any)=>{
+    const rejectSuggestion = useCallback((editor: MonacoEditor.IStandaloneCodeEditor | null)=>{
             setState((currentState)=>{
                  if(editor && currentState.decoration.length > 0){
                     editor.deltaDecorations(currentState.decoration , [])
@@ -145,7 +144,7 @@ export const useAISuggestions = (): UseAISuggestionsReturn => {
             })
     },[]);
  
-    const clearSuggestion = useCallback((editor: any) => {
+    const clearSuggestion = useCallback((editor: MonacoEditor.IStandaloneCodeEditor | null) => {
     setState((currentState) => {
       if (editor && currentState.decoration.length > 0) {
         editor.deltaDecorations(currentState.decoration, []);

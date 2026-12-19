@@ -12,6 +12,8 @@
 
 # testing
 /coverage
+/validation-results/
+/launch-record.local.json
 
 # next.js
 /.next/
@@ -42,3 +44,9 @@ yarn-error.log*
 next-env.d.ts
 
 /lib/generated/prisma
+
+# Private database tool configurations and encrypted backup archives
+/backups/
+*.vbcbackup
+*.partial-*
+*.mongodb-tools.yml
