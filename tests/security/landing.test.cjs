@@ -47,6 +47,7 @@ test("the public landing renders both sign-in choices without invoking either pr
   assert.match(html, /Continue with Google/); assert.match(html, /Continue with GitHub/);
   assert.match(html, /href="\/auth\/sign-in"/);
   assert.match(html, /href="\/privacy"/); assert.match(html, /href="\/terms"/);
+  assert.match(html, /3D graphics by/); assert.match(html, /href="https:\/\/icons8\.com\/"/);
   assert.match(html, /id="main-content"/);
   assert.doesNotMatch(html, /<iframe|webcontainer-api|integrate\.api\.nvidia/);
   assert.deepEqual(called, []);

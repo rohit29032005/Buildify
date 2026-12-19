@@ -32,17 +32,18 @@ export function Header() {
                 <div className="flex items-center gap-6 justify-center">
                   <Link
                     href="/"
+                    aria-label="Buildify home"
                     className="flex items-center gap-2 justify-center"
                   >
                     <Image
-                      src={"/logo.svg"}
-                      alt="Logo"
-                      height={60}
-                      width={60}
+                      src={"/brand/buildify-mark.svg"}
+                      alt=""
+                      height={40}
+                      width={40}
                     />
 
                     <span className="hidden sm:block font-extrabold text-lg">
-                      VibeCode Editor
+                      Buildify
                     </span>
                   </Link>
                   <span className="text-zinc-300 dark:text-zinc-700">|</span>

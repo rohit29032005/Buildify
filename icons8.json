@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "collection": "3d-fluency",
+  "provider": "Icons8",
+  "retrieval": "Public PNG CDN; MCP tools were unavailable in this session",
+  "licenseReference": "https://icons8.com/license",
+  "attributionRequired": true,
+  "attributionLocation": "Landing page footer",
+  "assetDimensions": { "width": 100, "height": 100 },
+  "assets": [
+    { "name": "code", "url": "https://img.icons8.com/3d-fluency/100/code.png", "role": "Browser workspace feature" },
+    { "name": "idea", "url": "https://img.icons8.com/3d-fluency/100/idea.png", "role": "Hero illustration and AI inspiration feature" },
+    { "name": "save", "url": "https://img.icons8.com/3d-fluency/100/save.png", "role": "Project saving feature" },
+    { "name": "rocket", "url": "https://img.icons8.com/3d-fluency/100/rocket.png", "role": "Hero sticker and final call to action" }
+  ]
+}

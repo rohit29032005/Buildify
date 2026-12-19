@@ -12,7 +12,14 @@ const nextConfig: NextConfig = {
         port:'',
         pathname:"/**"
       },
-      { protocol: "https", hostname: "*.googleusercontent.com", port: "", pathname: "/**" }
+      { protocol: "https", hostname: "*.googleusercontent.com", port: "", pathname: "/**" },
+      ...["code", "idea", "save", "rocket"].map(name => ({
+        protocol: "https" as const,
+        hostname: "img.icons8.com",
+        port: "",
+        pathname: `/3d-fluency/100/${name}.png`,
+        search: "",
+      })),
     ]
   },
   async headers() {

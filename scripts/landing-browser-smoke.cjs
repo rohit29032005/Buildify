@@ -25,6 +25,16 @@ async function main() {
         await page.send("Emulation.setDeviceMetricsOverride", { width, height: 960, deviceScaleFactor: 1, mobile: false });
         await page.send("Page.navigate", { url: origin + "/?viewport=" + width });
         await until("Boolean(document.querySelector('button[aria-label^=\"Switch to\"]')) && document.querySelector('h1')?.textContent.includes('Less setup')", "landing and theme control hydrate");
+        const artwork = "[...document.querySelectorAll('img[data-brand-art]')].filter(image=>image.getClientRects().length>0)";
+        const imageCount = await evaluate(artwork + ".length");
+        assert.ok(imageCount >= 4, "the selected artwork is present"); count++;
+        for (let i = 0; i < imageCount; i++) {
+          await evaluate(artwork + `[${i}].scrollIntoView({block:'center'})`);
+          await until(artwork + `[${i}].complete && ` + artwork + `[${i}].naturalWidth>0`, "Icons8 artwork loads at " + width);
+        }
+        assert.ok(await evaluate(artwork + ".every(image=>image.alt==='' && image.getAttribute('aria-hidden')==='true')"), "decorative artwork does not repeat screen-reader content"); count++;
+        assert.ok(await evaluate("Boolean(document.querySelector('footer a[href=\"https://icons8.com/\"]'))"), "visible provider credit is retained"); count++;
+        await evaluate("window.scrollTo(0,0)");
         const state = await evaluate(`({path:location.pathname,headings:document.querySelectorAll('h1').length,main:!!document.querySelector('main#main-content'),buttons:[...document.querySelectorAll('form button')].map(b=>b.textContent),overflow:document.documentElement.scrollWidth>innerWidth+1,errors:window.landingErrors,links:[...document.querySelectorAll('a')].map(a=>a.getAttribute('href'))})`);
         assert.equal(state.path, "/"); count++;
         assert.equal(state.headings, 1); assert.equal(state.main, true); count++;
@@ -35,6 +45,9 @@ async function main() {
         await fs.mkdir(path.resolve(__dirname, "../validation-results"), { recursive: true });
         const screenshot = await page.send("Page.captureScreenshot", { format: "png", captureBeyondViewport: false });
         await fs.writeFile(path.resolve(__dirname, "../validation-results/landing-" + width + ".png"), Buffer.from(screenshot.data, "base64"));
+        const layout = await page.send("Page.getLayoutMetrics");
+        const full = await page.send("Page.captureScreenshot", { format: "png", captureBeyondViewport: true, clip: { x: 0, y: 0, width, height: Math.ceil(layout.cssContentSize.height), scale: 1 } });
+        await fs.writeFile(path.resolve(__dirname, "../validation-results/landing-full-" + width + ".png"), Buffer.from(full.data, "base64"));
       }
       const initiallyDark = await evaluate("document.documentElement.classList.contains('dark')");
       await evaluate("document.querySelector('button[aria-label^=\"Switch to\"]').click()");
