@@ -27,6 +27,12 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
           cache: npm
+      - name: Select the installed Google Chrome binary
+        shell: bash
+        run: |
+          browser="$(command -v google-chrome-stable || command -v google-chrome)"
+          "$browser" --version
+          echo "TEST_BROWSER_PATH=$browser" >> "$GITHUB_ENV"
       - run: npm ci
       - run: npm run verify -- --audit
       # Real MongoDB/Tools validation is a separate opt-in gate, requiring

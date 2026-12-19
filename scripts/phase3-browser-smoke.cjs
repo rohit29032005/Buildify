@@ -11,7 +11,7 @@ const ts = require("typescript");
 const root = path.resolve(__dirname, "..");
 
 async function browserBinary() {
-  const candidates = [process.env.TEST_BROWSER_PATH, "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe", "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe", "/usr/bin/chromium", "/usr/bin/google-chrome", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"].filter(Boolean);
+  const candidates = [process.env.TEST_BROWSER_PATH, "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe", "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe", "/usr/bin/google-chrome-stable", "/usr/bin/google-chrome", "/usr/bin/chromium", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"].filter(Boolean);
   for (const candidate of candidates) { try { await fs.access(candidate); return candidate; } catch {} }
   throw new Error("Set TEST_BROWSER_PATH to a Chromium executable for this isolated browser check.");
 }
@@ -90,14 +90,19 @@ async function runBrowserChecks(source, { reload = true, label = "IndexedDB/relo
   const profile = await fs.mkdtemp(path.join(os.tmpdir(), "vibecode-browser-test-"));
   let child, browser, page;
   try {
-    child = spawn(await browserBinary(), ["--headless=new", "--disable-gpu", "--no-first-run", "--disable-background-networking", "--disable-extensions", "--remote-debugging-port=0", "--remote-debugging-address=127.0.0.1", "--user-data-dir=" + profile, "about:blank"], { windowsHide: true, stdio: "ignore" });
+    child = spawn(await browserBinary(), ["--headless=new", "--disable-gpu", "--no-first-run", "--disable-background-networking", "--disable-extensions", "--remote-debugging-port=0", "--remote-debugging-address=127.0.0.1", "--user-data-dir=" + profile, "about:blank"], { windowsHide: true, stdio: ["ignore", "ignore", "pipe"] });
+    let startupDetails = "";
+    child.stderr.on("data", chunk => { startupDetails = (startupDetails + chunk.toString()).slice(-4000); });
     let launchError; child.on("error", () => { launchError = new Error("Could not launch isolated browser."); });
     let port;
     for (let attempt = 0; attempt < 150; attempt++) {
       if (launchError) throw launchError;
-      try { port = Number((await fs.readFile(path.join(profile, "DevToolsActivePort"), "utf8")).split("\n")[0]); break; } catch { await delay(100); }
+      try { port = Number((await fs.readFile(path.join(profile, "DevToolsActivePort"), "utf8")).split("\n")[0]); break; } catch {
+        if (child.exitCode !== null || child.signalCode !== null) throw new Error("Isolated test browser exited before startup: " + startupDetails);
+        await delay(100);
+      }
     }
-    assert.ok(port, "isolated browser must start");
+    assert.ok(port, "isolated browser must start: " + startupDetails);
     const browserInfo = await (await fetch("http://127.0.0.1:" + port + "/json/version")).json();
     browser = await connect(browserInfo.webSocketDebuggerUrl);
     const created = await browser.send("Target.createTarget", { url: viewport ? "about:blank" : origin });
