@@ -1,7 +1,6 @@
 "use client";
 
 import Image from "next/image";
-import { format } from "date-fns";
 import type { Project } from "../types";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -55,6 +54,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { MarkedToggleButton } from "./marked-toggle";
+import ProjectCreatedDate from "./project-created-date";
 
 interface ProjectTableProps {
   projects: Project[];
@@ -208,7 +208,7 @@ export default function ProjectTable({
                 </TableCell>
                 <TableCell>
                   <span className="text-sm text-gray-500">
-                    {format(new Date(project.createdAt), "MMM dd, yyyy")}
+                    <ProjectCreatedDate value={project.createdAt} />
                   </span>
                 </TableCell>
                 <TableCell>

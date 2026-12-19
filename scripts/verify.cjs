@@ -30,7 +30,9 @@ async function main() {
   await step("Prisma schema validation", ["node_modules/prisma/build/index.js", "validate"]);
   await step("normal production build", ["node_modules/next/dist/bin/next", "build"]);
   await step("production HTTP boundaries", ["scripts/phase1-http-smoke.cjs"]);
+  await step("public landing layout/theme/navigation", ["scripts/landing-browser-smoke.cjs"]);
   await step("IndexedDB/reload", ["scripts/phase3-browser-smoke.cjs"]);
+  for (const timeZone of ["Asia/Calcutta", "America/Los_Angeles"]) await step("dashboard hydration and creation in " + timeZone, ["scripts/dashboard-browser-smoke.cjs"], { TEST_DASHBOARD_TIME_ZONE: timeZone });
   for (const width of [320, 375, 1440]) await step("workspace at " + width + "px", ["scripts/phase3-workspace-smoke.cjs"], { TEST_VIEWPORT_WIDTH: String(width) });
   for (const width of [320, 375]) await step("privacy/account controls at " + width + "px", ["scripts/phase5-browser-smoke.cjs"], { TEST_VIEWPORT_WIDTH: String(width) });
   if (args.includes("--integration")) {

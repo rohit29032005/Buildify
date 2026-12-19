@@ -40,7 +40,7 @@ async function anonymousSmoke(input) {
   }
   await check("/api/health/live", 200, async response => (await response.json()).status === "ok" && response.headers.get("cache-control")?.includes("no-store"));
   await check("/api/health/ready", 200, async response => (await response.json()).status === "ready");
-  for (const pathname of ["/privacy", "/terms", "/help", "/auth/sign-in"]) await check(pathname, 200, response => response.headers.get("cross-origin-opener-policy") === "same-origin" && response.headers.get("cross-origin-embedder-policy") === "require-corp");
+  for (const pathname of ["/", "/privacy", "/terms", "/help", "/auth/sign-in"]) await check(pathname, 200, response => response.headers.get("cross-origin-opener-policy") === "same-origin" && response.headers.get("cross-origin-embedder-policy") === "require-corp");
   for (const pathname of ["/dashboard", "/settings"]) await check(pathname, [302, 303, 307, 308], response => {
     const target = new URL(response.headers.get("location"), origin), source = new URL(origin);
     const local = host => ["localhost", "127.0.0.1", "[::1]"].includes(host);

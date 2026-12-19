@@ -11,17 +11,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Chrome, Github } from "lucide-react";
-import { signIn } from "@/auth";
-
-async function handleGoogleSignIn(){
-"use server"
-await signIn("google", { redirectTo: "/dashboard" })
-}
-
-async function handleGithubSignIn(){
-"use server"
-await signIn("github", { redirectTo: "/dashboard" })
-}
+import { handleGoogleSignIn, handleGithubSignIn } from "../actions/sign-in";
 
 const SignInFormClient = ({ error }: { error?: string }) => {
   const messages: Record<string, string> = {

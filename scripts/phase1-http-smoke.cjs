@@ -108,7 +108,15 @@ async function main() {
       assert.equal(response.status, 400, "untrusted remote image hosts must be rejected before fetching");
       checks++;
     }
-    for (const pathname of ["/", "/dashboard", "/playground/alice-project", "/settings"]) {
+    const landing = await request("/");
+    assert.equal(landing.status, 200, "the landing page is public without starting authentication");
+    const landingHtml = await landing.text();
+    assert.match(landingHtml, /Less setup/); assert.match(landingHtml, /Continue with GitHub/); assert.match(landingHtml, /Continue with Google/);
+    assert.match(landingHtml, /href="\/auth\/sign-in"/); assert.match(landingHtml, /id="main-content"/);
+    assert.match(landingHtml, /href="\/privacy"/); assert.match(landingHtml, /href="\/terms"/);
+    assert.equal(landing.headers.get("location"), null);
+    checks++;
+    for (const pathname of ["/dashboard", "/playground/alice-project", "/settings"]) {
       redirected(await request(pathname), origin, "/auth/sign-in");
     }
     for (const [pathname, options] of [
@@ -178,4 +186,5 @@ async function main() {
   console.log(`Passed ${checks} production HTTP/action-boundary checks using synthetic credentials only.`);
 }
 
-main().catch((error) => { console.error(error.message); process.exitCode = 1; });
+module.exports = { withServer };
+if (require.main === module) main().catch((error) => { console.error(error.message); process.exitCode = 1; });

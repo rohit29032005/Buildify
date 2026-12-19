@@ -4,7 +4,6 @@
 // import { createPlayground } from "@/features/playground/actions";
 import { Plus } from 'lucide-react'
 import Image from "next/image"
-import { useRouter } from "next/navigation";
 import { useRef, useState } from "react"
 import { toast } from "sonner";
 import dynamic from "next/dynamic";
@@ -18,7 +17,6 @@ const AddNewButton = () => {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const pending = useRef<{ signature: string; id: string } | null>(null);
   const submitting = useRef(false);
-  const router = useRouter()
 
 
   const handleSubmit = async (data:{
@@ -37,7 +35,10 @@ const AddNewButton = () => {
       pending.current = null;
       toast.success("Playground Created successfully")
       setIsModalOpen(false)
-      router.push(`/playground/${res.id}`)
+      // Navigate with a fresh document after the write is acknowledged. The
+      // action also revalidates the dashboard; that render must not race a
+      // client-router transition and leave the user on the stale project list.
+      window.location.assign(`/playground/${encodeURIComponent(res.id)}`)
       return true;
     } catch {
       toast.error("Creation could not be confirmed. Retry to check the same request, or refresh your dashboard.")
