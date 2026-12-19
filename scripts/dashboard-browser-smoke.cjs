@@ -29,6 +29,7 @@ window.result=(async()=>{
    check(recorded?.acknowledged===true,'navigation occurs only after the creation reply');
    check(recorded?.requests===3,'failed attempts and successful retry do not duplicate submissions');
    check(recorded?.sameRequestId===true,'retries preserve the idempotency key');
+   window.dashboardArrived=true;
    return {count:count+recorded.count,phase:'complete'};
  }
  const wait=async(fn,label)=>{for(let i=0;i<200;i++){if(await fn())return;await new Promise(r=>setTimeout(r,15));}throw Error(label)};
@@ -86,16 +87,26 @@ window.result=(async()=>{
  // The acknowledged creation must navigate to a fresh document. The next
  // document checks the persisted assertions instead of reloading manually.
  await new Promise(()=>{});
-})().catch(error=>({error:error.message}));`;
+})().catch(error=>{window.dashboardFailure=error.message;return {error:error.message}});`;
 
 async function main() {
   await runBrowserChecks(await bundle()+checks, { reload:false, label:'dashboard '+timeZone, drive:async page=>{
+    await page.send('Page.enable');
     await page.send('Emulation.setTimezoneOverride',{timezoneId:timeZone});
     for(let i=0;i<200;i++){
-      const current=await page.send('Runtime.evaluate',{expression:'window.dashboardTimeZoneReady=true;({path:location.pathname,result:window.result})',returnByValue:true});
-      if(current.result?.value?.path?.startsWith('/playground/'))return;
-      const failed=await page.send('Runtime.evaluate',{expression:'Promise.race([window.result||Promise.resolve(null),new Promise(resolve=>setTimeout(()=>resolve(null),20))])',awaitPromise:true,returnByValue:true});
-      assert.equal(failed.result?.value?.error,undefined,failed.result?.value?.error);
+      // Successful creation intentionally destroys the old document. Inspect
+      // the destination frame instead of awaiting a promise in that document.
+      const frame=await page.send('Page.getFrameTree');
+      try {
+        const state=await page.send('Runtime.evaluate',{expression:'window.dashboardTimeZoneReady=true;({failure:window.dashboardFailure,arrived:window.dashboardArrived})',returnByValue:true});
+        assert.equal(state.result?.value?.failure,undefined,state.result?.value?.failure);
+        if(frame.frameTree.frame.url.endsWith('/playground/synthetic-confirmed-project')&&state.result?.value?.arrived===true)return;
+      } catch(error) {
+        if(!/Inspected target navigated or closed|Execution context was destroyed|Cannot find (?:default execution context|context with specified id)/.test(error.message))throw error;
+        // A navigation between the frame read and the DOM read is expected.
+        // The next frame check must still observe the correct destination,
+        // whose new document verifies the creation and retry assertions.
+      }
       await new Promise(resolve=>setTimeout(resolve,20));
     }
     throw Error('Acknowledged creation did not navigate to the new project');
