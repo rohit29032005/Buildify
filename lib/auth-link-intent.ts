@@ -3,6 +3,9 @@ import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 
 export type LinkProvider = "google" | "github";
 export const linkCookieName = (provider: LinkProvider) => `vibecode.link.${provider}`;
+// This marker can only restrict a sign-in to a previously connected identity.
+// It contains no account details and never authorizes a connection.
+export const recoveryCookieName = (provider: LinkProvider) => `buildify.recover.${provider}`;
 
 export function linkCookieOptions(provider: LinkProvider) {
   const url = process.env.AUTH_URL ?? process.env.NEXTAUTH_URL;

@@ -2,7 +2,7 @@ const assert = require("node:assert/strict"), test = require("node:test"), React
 const { renderToStaticMarkup } = require("react-dom/server");
 const { createLoader } = require("./helpers.cjs");
 
-function form(mode, error) {
+function form(mode, error, props = {}) {
   const h = React.createElement;
   const primitive = tag => ({ children, ...props }) => h(tag, props, children);
   const Form = createLoader({
@@ -10,9 +10,9 @@ function form(mode, error) {
     "@/components/ui/button": { Button: primitive("button") },
     "@/components/ui/card": Object.fromEntries(["Card", "CardContent", "CardDescription", "CardFooter", "CardHeader", "CardTitle"].map(name => [name, primitive("div")])),
     "lucide-react": { Chrome: () => null, Github: () => null },
-    "../actions/sign-in": { handleGoogleSignIn() {}, handleGithubSignIn() {} },
+    "../actions/sign-in": { handleGoogleSignIn() {}, handleGithubSignIn() {}, recoverWithGoogle() {}, recoverWithGitHub() {} },
   })("modules/auth/components/sign-in-form-client.tsx").default;
-  return renderToStaticMarkup(h(Form, { mode, error }));
+  return renderToStaticMarkup(h(Form, { mode, error, ...props }));
 }
 
 test("sign-up clearly offers both supported providers and a return to sign-in", () => {
@@ -29,8 +29,46 @@ test("sign-in preserves its provider actions and makes registration discoverable
   assert.match(html, /href="\/auth\/sign-up"/); assert.match(html, /Create an account/);
 });
 
-test("registration cannot conceal a provider-linking error", () => {
-  assert.match(form("sign-up", "OAuthAccountNotLinked"), /role="alert"/);
+test("an unrecognized collision provides existing-account guidance without another sign-up loop", () => {
+  const html = form("sign-up", "OAuthAccountNotLinked");
+  assert.match(html, /Use your existing account/);
+  assert.match(html, /Sign in with your original provider/);
+  assert.doesNotMatch(html, /Sign up with|Create an account/);
+});
+
+test("GitHub sign-up with a Google email guides the user through Google once, and vice versa", () => {
+  for (const [provider, target, original] of [["github", "GitHub", "Google"], ["google", "Google", "GitHub"]]) {
+    const recovery = form("sign-in", "OAuthAccountNotLinked", { provider });
+    assert.match(recovery, new RegExp("Continue with " + original));
+    assert.match(recovery, new RegExp("Connect " + target));
+    assert.doesNotMatch(recovery, new RegExp("Continue with " + target + "|Create an account|Sign up with|/api/account/link"));
+    assert.match(form("sign-in", "OAuthAccountNotLinked", { provider, retry: true }), /role="alert"/);
+    const signedIn = form("sign-in", "OAuthAccountNotLinked", { provider, signedIn: true });
+    assert.match(signedIn, /href="\/settings#connected-accounts"/);
+    assert.doesNotMatch(signedIn, /<form/);
+    assert.doesNotMatch(form("sign-in", undefined, { provider }), /Use your existing account/);
+  }
+});
+
+test("recovery actions only return to connection settings and cannot supply link authorization", async () => {
+  const calls = [], writes = [];
+  const actions = createLoader({
+    "@/auth": { signIn: async (...args) => calls.push(args) },
+    "next/headers": { cookies: async () => ({ set: (...args) => writes.push(args) }) },
+  }, { AUTH_URL: "https://buildify.test" })("modules/auth/actions/sign-in.ts");
+  await actions.recoverWithGoogle("https://other.test/");
+  await actions.recoverWithGitHub();
+  assert.equal(calls[0][0], "google");
+  assert.equal(calls[0][1].redirectTo, "/settings?connect=github#connected-accounts");
+  assert.equal(calls[0][2].prompt, "select_account");
+  assert.equal(calls[1][0], "github");
+  assert.equal(calls[1][1].redirectTo, "/settings?connect=google#connected-accounts");
+  for (const [name, value, options] of writes) {
+    assert.ok(options.httpOnly && options.secure && options.sameSite === "lax");
+    assert.equal(options.path, "/api/auth/callback/" + name.split(".").at(-1));
+    if (name.startsWith("vibecode.link.")) assert.equal(options.maxAge, 0);
+    else assert.equal(value, "existing");
+  }
 });
 
 test("sign-up allows an anonymous user and sends an authenticated user to their dashboard", async () => {

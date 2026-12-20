@@ -157,6 +157,13 @@ async function main() {
     assert.equal(linkError.status, 200);
     assert.match(await linkError.text(), /sign in with your original provider/i);
     checks++;
+    const recovery = await request("/auth/sign-in?error=OAuthAccountNotLinked&provider=github");
+    assert.equal(recovery.status, 200);
+    const recoveryText = (await recovery.text()).replace(/<!--.*?-->/g, "");
+    assert.match(recoveryText, /Continue with Google/);
+    assert.match(recoveryText, /Connect GitHub/);
+    assert.doesNotMatch(recoveryText, /Sign up with GitHub|Sign in with github|Create an account/);
+    checks++;
     assert.equal(await (await request("/api/auth/session")).json(), null);
     checks++;
     const providers = await (await request("/api/auth/providers")).json();

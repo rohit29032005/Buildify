@@ -24,11 +24,17 @@ test("only the exact homepage and existing public routes bypass sign-in", () => 
 
 test("Google and GitHub start only on an explicit action and return to the dashboard", async () => {
   const calls = [];
-  const actions = createLoader({ "@/auth": { signIn: async (...args) => calls.push(args) } })("modules/auth/actions/sign-in.ts");
+  const writes = [];
+  const actions = createLoader({
+    "@/auth": { signIn: async (...args) => calls.push(args) },
+    "next/headers": { cookies: async () => ({ set: (...args) => writes.push(args) }) },
+  })("modules/auth/actions/sign-in.ts");
   assert.equal(calls.length, 0);
   await actions.handleGoogleSignIn();
   await actions.handleGithubSignIn();
   assert.deepEqual(JSON.parse(JSON.stringify(calls)), [["google", { redirectTo: "/dashboard" }], ["github", { redirectTo: "/dashboard" }]]);
+  assert.equal(writes.length, 4);
+  assert.ok(writes.every(([,value,opts]) => value === "" && opts.maxAge === 0));
 });
 
 test("the public landing renders both sign-in choices without invoking either provider", () => {

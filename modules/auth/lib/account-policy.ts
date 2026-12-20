@@ -74,11 +74,12 @@ interface SignInContext {
   profile?: Profile;
   sessionUserId?: string;
   sessionVersion?: number;
+  existingOnly?: boolean;
   // An existing cookie must be valid; a missing cookie is distinct from an invalid one.
   linkIntent: { userId: string; sessionVersion: number } | null | undefined;
 }
 
-export async function authorizeOAuthSignIn({ user, account, profile, sessionUserId, sessionVersion = 0, linkIntent }: SignInContext): Promise<boolean | string> {
+export async function authorizeOAuthSignIn({ user, account, profile, sessionUserId, sessionVersion = 0, linkIntent, existingOnly }: SignInContext): Promise<boolean | string> {
   if (!account || !["google", "github"].includes(account.provider) || !account.providerAccountId) return false;
   if (linkIntent === null) return linkExpired;
   if (linkIntent && (linkIntent.userId !== sessionUserId || linkIntent.sessionVersion !== sessionVersion)) return false;
@@ -92,8 +93,13 @@ export async function authorizeOAuthSignIn({ user, account, profile, sessionUser
     return true;
   }
 
+  const other = account.provider === "github" ? "google" : "github";
+  if (existingOnly) return `${linkRequired}&provider=${other}&retry=1`;
   if (!user.email || profile?.email_verified !== true) return false;
-  const existingEmail = await db.user.findUnique({ where: { email: user.email }, select: { id: true } });
+  const existingEmail = await db.user.findUnique({
+    where: { email: user.email },
+    select: { id: true, accounts: { select: { provider: true }, take: 2 } },
+  });
 
   if (sessionUserId) {
     if (!linkIntent) return "/auth/sign-in?error=AccountLinkRequired";
@@ -104,7 +110,13 @@ export async function authorizeOAuthSignIn({ user, account, profile, sessionUser
     return true;
   }
 
-  if (linkIntent || existingEmail) return linkRequired;
+  if (linkIntent) return linkRequired;
+  if (existingEmail) {
+    // Only suggest the alternate provider when it is the original sign-in
+    // method. The URL is a UI hint, never evidence of account ownership.
+    return existingEmail.accounts.length === 1 && existingEmail.accounts[0].provider === other
+      ? `${linkRequired}&provider=${account.provider}` : linkRequired;
+  }
 
   // The initial user and identity are one nested write. A race may only reuse
   // the same provider identity; matching email alone never grants access.

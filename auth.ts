@@ -5,7 +5,7 @@ import { getUserById } from "./modules/auth/data";
 import { authAdapter } from "./modules/auth/lib/adapter";
 import { authorizeOAuthSignIn } from "./modules/auth/lib/account-policy";
 import { validateSessionToken } from "./modules/auth/lib/session-policy";
-import { linkCookieName, linkCookieOptions, verifyLinkIntent, type LinkProvider } from "./lib/auth-link-intent";
+import { linkCookieName, linkCookieOptions, recoveryCookieName, verifyLinkIntent, type LinkProvider } from "./lib/auth-link-intent";
 import { isAuthenticatedSession } from "./lib/auth-session";
 
 export const { auth, handlers, signIn, signOut } = NextAuth({
@@ -30,6 +30,8 @@ export const { auth, handlers, signIn, signOut } = NextAuth({
       if (cookie) jar.set(linkCookieName(provider), "", {
         ...linkCookieOptions(provider), maxAge: 0,
       });
+      const recovering = jar.get(recoveryCookieName(provider))?.value === "existing";
+      if (recovering) jar.set(recoveryCookieName(provider), "", { ...linkCookieOptions(provider), maxAge: 0 });
       const session = await auth();
       const linkIntent = cookie ? verifyLinkIntent(cookie.value, provider, process.env.AUTH_SECRET ?? process.env.NEXTAUTH_SECRET ?? "") : undefined;
       const result = await authorizeOAuthSignIn({
@@ -37,6 +39,7 @@ export const { auth, handlers, signIn, signOut } = NextAuth({
         sessionUserId: isAuthenticatedSession(session) ? session.user.id : undefined,
         sessionVersion: isAuthenticatedSession(session) ? session.user.sessionVersion : undefined,
         linkIntent,
+        existingOnly: recovering && !cookie,
       });
       // An explicit link already completed its atomic identity write. Preserve
       // the verified owner's session and show the saved connection immediately.

@@ -11,19 +11,74 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Chrome, Github } from "lucide-react";
-import { handleGoogleSignIn, handleGithubSignIn } from "../actions/sign-in";
+import { handleGoogleSignIn, handleGithubSignIn, recoverWithGoogle, recoverWithGitHub } from "../actions/sign-in";
+import type { LinkProvider } from "@/lib/auth-link-intent";
 
-const SignInFormClient = ({ error, mode = "sign-in" }: { error?: string; mode?: "sign-in" | "sign-up" }) => {
+type SignInProps = {
+  error?: string;
+  mode?: "sign-in" | "sign-up";
+  provider?: LinkProvider;
+  retry?: boolean;
+  signedIn?: boolean;
+};
+
+function AccountRecovery({ provider, retry, signedIn }: SignInProps) {
+  const github = provider === "github";
+  const target = github ? "GitHub" : "Google";
+  const original = github ? "Google" : "GitHub";
+  const Icon = github ? Chrome : Github;
+  return (
+    <Card className="w-full max-w-md">
+      <CardHeader>
+        <CardTitle className="text-center text-2xl font-bold">
+          <h1>Use your existing account</h1>
+        </CardTitle>
+        <CardDescription className="text-center">
+          {provider ? `This email already has a Buildify account. ${target} isn’t connected yet.`
+            : "This email already has a Buildify account. Sign in with your original provider to add another sign-in method."}
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="grid gap-4 text-sm">
+        {signedIn ? (
+          <Link href="/settings#connected-accounts" className="text-center font-medium underline underline-offset-4">Open connected sign-in methods</Link>
+        ) : provider ? (
+          <>
+            {retry && <p role="alert" className="text-destructive">That {original} account isn’t connected to Buildify. Try the one you used before.</p>}
+            <ol className="list-decimal space-y-2 pl-5">
+              <li>Sign in with the {original} account you used for Buildify.</li>
+              <li>In account settings, choose <strong>Connect {target}</strong> and approve the connection.</li>
+            </ol>
+            <form action={github ? recoverWithGoogle : recoverWithGitHub}>
+              <Button type="submit" className="w-full"><Icon aria-hidden="true" />Continue with {original}</Button>
+            </form>
+          </>
+        ) : (
+          <div className="grid gap-3">
+            <form action={recoverWithGoogle}><Button type="submit" variant="outline" className="w-full"><Chrome aria-hidden="true" />Continue with Google</Button></form>
+            <form action={recoverWithGitHub}><Button type="submit" variant="outline" className="w-full"><Github aria-hidden="true" />Continue with GitHub</Button></form>
+          </div>
+        )}
+        <p className="text-center text-muted-foreground">Your projects stay in the same workspace.</p>
+      </CardContent>
+      <CardFooter className="flex flex-wrap justify-center gap-x-4 gap-y-2 text-sm">
+        <Link href="/auth/sign-in" className="underline underline-offset-4">Back to sign in</Link>
+        <Link href="/help" className="underline underline-offset-4">Need help?</Link>
+      </CardFooter>
+    </Card>
+  );
+}
+
+const SignInFormClient = ({ error, mode = "sign-in", ...recovery }: SignInProps) => {
+  if (error === "OAuthAccountNotLinked") return <AccountRecovery {...recovery} />;
   const signingUp = mode === "sign-up";
   const messages: Record<string, string> = {
-    OAuthAccountNotLinked: "Sign in with your original provider, then link the other provider from the account menu. Accounts are not combined by email alone.",
     AccountLinkRequired: "The connection request was not received. While signed in, open Account settings and choose Connect GitHub or Connect Google. Complete the connection in the same browser.",
     AccountLinkExpired: "The connection request expired. Return to Account settings and start the connection again. Complete it within five minutes.",
     AccountLinkConflict: "That provider or its email belongs to a different Buildify account. Sign in to that original account to manage its connections. Your accounts and projects have not been combined.",
     AccessDenied: "Sign-in was not allowed. Use an account with a verified email, or sign in with your original provider.",
     Configuration: "Sign-in is temporarily unavailable. Please try again later.",
   };
-  const message = error ? messages[error] ?? "Sign-in could not be completed. Please try again." : null;
+  const message = error ? (Object.hasOwn(messages, error) ? messages[error] : "Sign-in could not be completed. Please try again.") : null;
   return (
     <Card className="w-full max-w-md">
       <CardHeader className="space-y-1">

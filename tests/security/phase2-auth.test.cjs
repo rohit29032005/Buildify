@@ -19,7 +19,12 @@ function identityFixture(initialUsers = [], initialAccounts = []) {
   });
   const db = {
     user: {
-      async findUnique(args) { calls.push(["userRead", plain(args)]); return structuredClone([...users.values()].find((u) => matches(u, args.where)) ?? null); },
+      async findUnique(args) {
+        calls.push(["userRead", plain(args)]);
+        const record = structuredClone([...users.values()].find((u) => matches(u, args.where)) ?? null);
+        if (record && args.select?.accounts) record.accounts = [...accounts.values()].filter(a => a.userId === record.id).map(({ provider }) => ({ provider }));
+        return record;
+      },
       async create({ data }) {
         calls.push(["userCreate", plain(data)]);
         const identity = data.accounts?.create;
@@ -54,6 +59,28 @@ test("matching email cannot attach an unlinked provider during anonymous sign-in
   const result = await f.policy.authorizeOAuthSignIn({ user: user("oauth", "alice@example.test"), account: account(), profile: { email_verified: true } });
   assert.equal(result, "/auth/sign-in?error=OAuthAccountNotLinked");
   assert.equal(f.accounts.size, 0);
+});
+
+for (const [original, attempted] of [["google", "github"], ["github", "google"]]) {
+  test(`${attempted} with an existing ${original} email offers a safe recovery path`, async () => {
+    const f = identityFixture([user("alice")], [{ ...account(original), userId: "alice" }]);
+    const result = await f.policy.authorizeOAuthSignIn({ user: user("oauth", "alice@example.test"), account: account(attempted), profile: { email_verified: true } });
+    assert.equal(result, "/auth/sign-in?error=OAuthAccountNotLinked&provider=" + attempted);
+    assert.equal(f.users.size, 1);
+    assert.equal(f.accounts.size, 1);
+    assert.equal(f.calls.some(([name]) => /Create|Update/.test(name)), false);
+  });
+}
+
+test("recovery accepts only existing identities and cannot register an unrelated account", async () => {
+  const f = identityFixture([user("alice")], [{ ...account(), userId: "alice" }]);
+  const input = { user: user("oauth"), account: account("google", "unrelated"), profile: { email_verified: true }, existingOnly: true };
+  assert.equal(await f.policy.authorizeOAuthSignIn(input), "/auth/sign-in?error=OAuthAccountNotLinked&provider=github&retry=1");
+  assert.equal(f.users.size, 1);
+  assert.equal(f.accounts.size, 1);
+  assert.equal(await f.policy.authorizeOAuthSignIn({ ...input, account: account() }), true);
+  f.users.get("alice").disabled = true;
+  assert.equal(await f.policy.authorizeOAuthSignIn({ ...input, account: account() }), false);
 });
 
 for (const verified of [undefined, false, "true"]) {

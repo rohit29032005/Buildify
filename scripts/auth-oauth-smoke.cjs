@@ -15,7 +15,6 @@ class Jar{
 (async()=>{
  if(process.argv.length!==2)throw Error('Use auth-oauth-smoke.cjs without arguments; no database URL is accepted');
  const fingerprint=await sourceFingerprint(root);
- const {encode}=await import('next-auth/jwt');
  const manifest=JSON.parse(await fs.readFile(path.join(root,'.next/server/server-reference-manifest.json'),'utf8'));
  const actions=new Map(Object.entries(manifest.node).map(([id,meta])=>[meta.exportedName,id]));
  await withLocalMongo(async({db,uri})=>{
@@ -32,21 +31,34 @@ class Jar{
    const response=await request(native?'/api/account/link/github':route,jar,{method:'POST',headers:native?{Origin:origin}:{'Next-Action':action,'Content-Type':'text/plain;charset=UTF-8',Origin:origin},body:native?'':'[]'});
    const body=await response.text();assert.ok(!/^[\da-f]+:E/m.test(body),'server action must not fail');
    const redirect=response.headers.get('x-action-redirect')?.split(';')[0]??response.headers.get('location');assert.ok(redirect,'OAuth redirect is present');
-   const url=new URL(redirect);assert.equal(url.hostname,'github.com');assert.equal(url.searchParams.get('redirect_uri'),origin+'/api/auth/callback/github');return url;
+   const url=new URL(redirect),google=name==='recoverWithGoogle';
+   assert.equal(url.hostname,google?'accounts.google.com':'github.com');
+   assert.equal(url.searchParams.get('redirect_uri'),origin+'/api/auth/callback/'+(google?'google':'github'));
+   if(google)assert.equal(url.searchParams.get('prompt'),'select_account');
+   return url;
   }
-  async function finishOAuth(url,jar,code,expectedPath='/dashboard',expectedQuery=''){
-   const callback=new URL('/api/auth/callback/github',origin);callback.searchParams.set('code',code);if(url.searchParams.has('state'))callback.searchParams.set('state',url.searchParams.get('state'));
+  async function finishOAuth(url,jar,code,expectedPath='/dashboard',expectedQuery='',expectedHash=''){
+   const callback=new URL(url.searchParams.get('redirect_uri'));callback.searchParams.set('code',code);if(url.searchParams.has('state'))callback.searchParams.set('state',url.searchParams.get('state'));
    const response=await request(callback.pathname+callback.search,jar);await response.body?.cancel();
    const target=new URL(response.headers.get('location')||'/',origin);console.log('Callback result '+response.status+' '+target.pathname+' '+target.search);
-   assert.equal(target.origin,origin);assert.equal(target.pathname,expectedPath);assert.equal(target.search,expectedQuery);
+   assert.equal(target.origin,origin);assert.equal(target.pathname,expectedPath);assert.equal(target.search,expectedQuery);assert.equal(target.hash,expectedHash);
   }
   try{
    let ready=false;for(let attempt=0;attempt<150;attempt++){try{if((await request('/api/health/live',new Jar())).status===200){ready=true;break}}catch{}await delay(100)}assert.ok(ready,'local application starts');
-   const jar=new Jar();jar.values.set('authjs.session-token;/',{name:'authjs.session-token',value:await encode({secret,salt:'authjs.session-token',maxAge:3600,token:{sub:'alice',role:'USER',sessionVersion:0}}),path:'/'});
+   const jar=new Jar(),collision='?error=OAuthAccountNotLinked&provider=github';
+   for(const route of ['/auth/sign-in','/auth/sign-up']){
+    await finishOAuth(await startOAuth('handleGithubSignIn',jar,route),jar,'synthetic-return','/auth/sign-in',collision);
+    check(await db.account.count({where:{provider:'github'}})===0&&await db.user.count()===1,route+' does not create a duplicate or silently link matching emails');
+   }
+   const recovery=await request('/auth/sign-in'+collision,jar),recoveryHtml=(await recovery.text()).replace(/<!--.*?-->/g,'');
+   check(recovery.status===200&&recoveryHtml.includes('Continue with Google')&&!recoveryHtml.includes('Sign in with github'),'recovery replaces the repeated GitHub action with Google verification');
+   await finishOAuth(await startOAuth('recoverWithGoogle',jar,'/auth/sign-in'+collision),jar,'synthetic-google-unknown','/auth/sign-in',collision+'&retry=1');
+   check(await db.user.count()===1&&await (await request('/api/auth/session',jar)).json()===null,'choosing an unregistered Google identity cannot create an account or session during recovery');
+   await finishOAuth(await startOAuth('recoverWithGoogle',jar,'/auth/sign-in'+collision),jar,'synthetic-google-alice','/settings','?connect=github','#connected-accounts');
+   const guided=await request('/settings?connect=github',jar),guidedHtml=(await guided.text()).replace(/<!--.*?-->/g,'');
+   check(guided.status===200&&guidedHtml.includes('Connect GitHub')&&guidedHtml.includes('action="/api/account/link/github"')&&await db.account.count()===1,'Google recovery opens settings and still requires an explicit connection');
    const dashboard=await request('/dashboard',jar);await dashboard.body?.cancel();check(dashboard.status===200,'original Google owner has a verified local session');
    const denied=await request('/api/account/link/github',jar,{method:'POST',headers:{Origin:'https://other.synthetic.invalid'}});await denied.body?.cancel();check(denied.status===403,'cross-origin requests cannot start an account link');
-   const anonymous=new Jar();await finishOAuth(await startOAuth('handleGithubSignIn',anonymous,'/auth/sign-in'),anonymous,'synthetic-return','/auth/sign-in','?error=OAuthAccountNotLinked');
-   check(await db.account.count({where:{provider:'github'}})===0,'anonymous matching-email sign-in does not create a link');
    await finishOAuth(await startOAuth('handleGithubSignIn',jar,'/auth/sign-in'),jar,'synthetic-return','/auth/sign-in','?error=AccountLinkRequired');
    check(await db.account.count({where:{provider:'github'}})===0,'an ordinary sign-in cannot replace the explicit connection request');
    const authorization=await startOAuth('nativeGitHubLink',jar,'/settings');
@@ -57,12 +69,12 @@ class Jar{
    check(await db.user.count()===1&&await db.account.count({where:{userId:'alice'}})===2,'linking preserves the original user and both providers');
    const settings=await request('/settings?linked=github',jar);const settingsHtml=(await settings.text()).replace(/<!--.*?-->/g,'');check(settings.status===200&&settingsHtml.includes('GitHub is connected')&&!settingsHtml.includes('action="/api/account/link/github"'),'settings confirms the saved connection');
    const fresh=new Jar();await finishOAuth(await startOAuth('handleGithubSignIn',fresh,'/auth/sign-in'),fresh,'synthetic-return');
-   const returned=await request('/dashboard',fresh);await returned.body?.cancel();check(returned.status===200,'fresh GitHub sign-in returns to the existing dashboard');
+   const returned=await request('/dashboard',fresh);await returned.body?.cancel();check(returned.status===200&&(await (await request('/api/auth/session',fresh)).json()).user.id==='alice','fresh GitHub sign-in returns to the original owner and dashboard');
    const signup=new Jar();const signupPage=await request('/auth/sign-up',signup);const signupHtml=await signupPage.text();check(signupPage.status===200&&signupHtml.includes('Sign up with GitHub')&&signupHtml.includes('Sign up with Google'),'new users can reach provider registration');
    await finishOAuth(await startOAuth('handleGithubSignIn',signup,'/auth/sign-up'),signup,'synthetic-new');
    check(await db.user.count()===2,'a new verified GitHub identity creates exactly one new account');
    assert.equal(await sourceFingerprint(root),fingerprint,'release inputs must stay unchanged during callback validation');
-   const report={passed:true,sourceFingerprint:fingerprint,checks,scope:'Production Next server, disposable loopback MongoDB, fake GitHub transport, synthetic credentials; no real OAuth or live data changes'};
+   const report={passed:true,sourceFingerprint:fingerprint,checks,scope:'Production Next server, disposable loopback MongoDB, fake Google and GitHub transports, synthetic credentials; no real OAuth or live data changes'};
    await fs.writeFile(path.join(root,'validation-results/oauth-callback-reproduction.json'),JSON.stringify(report,null,2)+'\n');console.log(JSON.stringify(report));
   }catch(error){console.error(logs);throw error}finally{child.kill();await Promise.race([new Promise(resolve=>child.once('exit',resolve)),delay(5000)])}
  });

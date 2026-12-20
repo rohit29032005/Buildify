@@ -9,8 +9,8 @@ import { Header } from "@/modules/home/header";
 import { Footer } from "@/modules/home/footer";
 
 export const metadata = { title: "Account settings" };
-export default async function SettingsPage({ searchParams }: { searchParams: Promise<{ linked?: string; linkError?: string }> }) {
-  const { linked, linkError } = await searchParams;
+export default async function SettingsPage({ searchParams }: { searchParams: Promise<{ linked?: string; linkError?: string; connect?: string }> }) {
+  const { linked, linkError, connect } = await searchParams;
   const user = await currentUser();
   if (!user?.id) redirect("/auth/sign-in");
   const accounts = await withDeadline(db.account.findMany({ where: { userId: user.id }, select: { provider: true }, take: 50 }), 10_000);
@@ -22,7 +22,10 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
       <p>Profile details come from your sign-in provider. Manage your sign-in methods below.</p>
       <p><Link href="/privacy" className="underline">How your data is used</Link> · <Link href="/help" className="underline">Help and recovery</Link></p>
     </section>
-    <ConnectedAccounts providers={accounts.map(account => account.provider)} linked={linked === "github" || linked === "google" ? linked : undefined} failed={linkError === "unavailable"} />
+    <ConnectedAccounts providers={accounts.map(account => account.provider)}
+      linked={linked === "github" || linked === "google" ? linked : undefined}
+      connect={connect === "github" || connect === "google" ? connect : undefined}
+      failed={linkError === "unavailable"} />
     <AccountSettings ownerId={user.id} />
   </main><Footer /></>;
 }
