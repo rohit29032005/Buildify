@@ -31,6 +31,7 @@ export default function LandingPage() {
         <Link href="/help" className="hidden text-sm text-muted-foreground hover:text-foreground sm:block">Help</Link>
         <ThemeToggle />
         <Button asChild variant="outline" size="sm" className="rounded-full"><Link href="/auth/sign-in">Log in <ArrowRight aria-hidden="true" /></Link></Button>
+        <Button asChild size="sm" className="hidden rounded-full sm:inline-flex"><Link href="/auth/sign-up">Sign up</Link></Button>
       </nav>
     </header>
 
@@ -43,6 +44,7 @@ export default function LandingPage() {
           <div id="get-started" className="mt-8 grid max-w-sm gap-3 scroll-mt-6">
             <form action={handleGithubSignIn}><Button type="submit" size="lg" className="w-full rounded-xl"><Github aria-hidden="true" />Continue with GitHub<ArrowRight aria-hidden="true" className="ml-auto" /></Button></form>
             <form action={handleGoogleSignIn}><Button type="submit" variant="outline" size="lg" className="w-full rounded-xl"><GoogleIcon />Continue with Google<ArrowRight aria-hidden="true" className="ml-auto" /></Button></form>
+            <p className="text-center text-sm text-muted-foreground">New here? <Link href="/auth/sign-up" className="font-medium text-foreground underline underline-offset-4">Create an account</Link></p>
           </div>
           <p className="mt-4 flex items-center gap-2 text-xs text-muted-foreground"><Check aria-hidden="true" className="size-3.5 text-[#E93F3F]" />No local installation to get started.</p>
           <p className="mt-5 max-w-sm text-xs leading-5 text-muted-foreground">Before signing in, read our <Link href="/terms" className="underline underline-offset-2">service guidelines</Link> and <Link href="/privacy" className="underline underline-offset-2">privacy notice</Link>.</p>

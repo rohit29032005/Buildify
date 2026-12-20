@@ -9,6 +9,7 @@
     "lint": "eslint app components hooks lib modules auth.ts auth.config.ts middleware.ts routes.ts instrumentation.ts next.config.ts next-auth.d.ts --max-warnings=0",
     "test:security": "node --test tests/security/*.test.cjs",
     "test:security:http": "node scripts/phase1-http-smoke.cjs",
+    "test:auth:oauth": "node scripts/auth-oauth-smoke.cjs",
     "test:reliability:browser": "node scripts/phase3-browser-smoke.cjs",
     "test:reliability:workspace": "node scripts/phase3-workspace-smoke.cjs",
     "backup:database": "node scripts/database-backup.cjs",

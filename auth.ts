@@ -31,12 +31,17 @@ export const { auth, handlers, signIn, signOut } = NextAuth({
         ...linkCookieOptions(provider), maxAge: 0,
       });
       const session = await auth();
-      return authorizeOAuthSignIn({
+      const linkIntent = cookie ? verifyLinkIntent(cookie.value, provider, process.env.AUTH_SECRET ?? process.env.NEXTAUTH_SECRET ?? "") : undefined;
+      const result = await authorizeOAuthSignIn({
         user, account, profile,
         sessionUserId: isAuthenticatedSession(session) ? session.user.id : undefined,
         sessionVersion: isAuthenticatedSession(session) ? session.user.sessionVersion : undefined,
-        linkIntent: cookie ? verifyLinkIntent(cookie.value, provider, process.env.AUTH_SECRET ?? process.env.NEXTAUTH_SECRET ?? "") : undefined,
+        linkIntent,
       });
+      // An explicit link already completed its atomic identity write. Preserve
+      // the verified owner's session and show the saved connection immediately.
+      if (result === true && linkIntent && isAuthenticatedSession(session)) return `/settings?linked=${provider}`;
+      return result;
     },
     async jwt({ token, user, account }) {
       if (!token.sub) return null;

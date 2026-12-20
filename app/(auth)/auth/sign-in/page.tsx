@@ -4,6 +4,8 @@ import { isAuthenticatedSession } from "@/lib/auth-session";
 import { DEFAULT_LOGIN_REDIRECT } from "@/routes";
 import { redirect } from "next/navigation";
 
+export const metadata = { title: "Sign in | Buildify" };
+
 export default async function SignInPage({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
   const { error } = await searchParams;
   if (!error && isAuthenticatedSession(await auth())) redirect(DEFAULT_LOGIN_REDIRECT);

@@ -7,17 +7,12 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Github, LogOut, User, Chrome } from "lucide-react";
 import { useCurrentUser } from "../hooks/use-current-user";
-import { linkGoogleAccount, linkGitHubAccount, revokeAllSessions } from "../actions/account";
+import { revokeAllSessions } from "../actions/account";
 import { avatarSource } from "@/lib/avatar-source";
 
 export default function UserButton() {
   const user = useCurrentUser();
   const [busy, setBusy] = useState(false);
-  const link = async (action: () => Promise<void>) => {
-    setBusy(true);
-    try { await action(); } catch { toast.error("The account could not be linked. Please try again."); }
-    finally { setBusy(false); }
-  };
   const logoutEverywhere = async () => {
     if (!window.confirm("Sign out on all devices, including this one?")) return;
     setBusy(true);
@@ -36,8 +31,8 @@ export default function UserButton() {
       <DropdownMenuSeparator />
       <DropdownMenuItem asChild><Link href="/settings">Account settings</Link></DropdownMenuItem>
       <DropdownMenuSeparator />
-      <DropdownMenuItem disabled={busy} onSelect={() => void link(linkGoogleAccount)}><Chrome className="mr-2 h-4 w-4" />Link Google account</DropdownMenuItem>
-      <DropdownMenuItem disabled={busy} onSelect={() => void link(linkGitHubAccount)}><Github className="mr-2 h-4 w-4" />Link GitHub account</DropdownMenuItem>
+      <DropdownMenuItem asChild disabled={busy}><Link href="/settings#connected-accounts"><Chrome className="mr-2 h-4 w-4" />Link Google account</Link></DropdownMenuItem>
+      <DropdownMenuItem asChild disabled={busy}><Link href="/settings#connected-accounts"><Github className="mr-2 h-4 w-4" />Link GitHub account</Link></DropdownMenuItem>
       <DropdownMenuSeparator />
       <DropdownMenuItem disabled={busy} onSelect={() => void signOut({ callbackUrl: "/auth/sign-in" })}><LogOut className="mr-2 h-4 w-4" />Log out</DropdownMenuItem>
       <DropdownMenuItem disabled={busy} onSelect={() => void logoutEverywhere()}>Sign out on all devices</DropdownMenuItem>

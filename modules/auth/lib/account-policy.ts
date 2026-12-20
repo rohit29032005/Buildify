@@ -5,6 +5,8 @@ import type { Account as StoredAccount } from "@prisma/client";
 import { db } from "@/lib/db";
 
 const linkRequired = "/auth/sign-in?error=OAuthAccountNotLinked";
+const linkConflict = "/auth/sign-in?error=AccountLinkConflict";
+const linkExpired = "/auth/sign-in?error=AccountLinkExpired";
 
 export function accountData(account: Account | AdapterAccount) {
   return {
@@ -78,20 +80,24 @@ interface SignInContext {
 
 export async function authorizeOAuthSignIn({ user, account, profile, sessionUserId, sessionVersion = 0, linkIntent }: SignInContext): Promise<boolean | string> {
   if (!account || !["google", "github"].includes(account.provider) || !account.providerAccountId) return false;
-  if (linkIntent === null || (linkIntent && (linkIntent.userId !== sessionUserId || linkIntent.sessionVersion !== sessionVersion))) return false;
+  if (linkIntent === null) return linkExpired;
+  if (linkIntent && (linkIntent.userId !== sessionUserId || linkIntent.sessionVersion !== sessionVersion)) return false;
   const identity = { provider: account.provider, providerAccountId: account.providerAccountId };
   const linked = await db.account.findUnique({
     where: { provider_providerAccountId: identity }, include: { user: true },
   });
   if (linked) {
-    return linked.user.disabled !== true && (!sessionUserId || linked.userId === sessionUserId);
+    if (linked.user.disabled === true) return false;
+    if (sessionUserId && linked.userId !== sessionUserId) return linkConflict;
+    return true;
   }
 
   if (!user.email || profile?.email_verified !== true) return false;
   const existingEmail = await db.user.findUnique({ where: { email: user.email }, select: { id: true } });
 
   if (sessionUserId) {
-    if (!linkIntent || (existingEmail && existingEmail.id !== sessionUserId)) return linkRequired;
+    if (!linkIntent) return "/auth/sign-in?error=AccountLinkRequired";
+    if (existingEmail && existingEmail.id !== sessionUserId) return linkConflict;
     const owner = await db.user.findUnique({ where: { id: sessionUserId }, select: { id: true, disabled: true, sessionVersion: true } });
     if (!owner || owner.disabled === true || (owner.sessionVersion ?? 0) !== sessionVersion) return false;
     await linkAccountToUser(account, owner.id, sessionVersion);

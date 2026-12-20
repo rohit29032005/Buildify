@@ -116,12 +116,17 @@ async function main() {
     assert.match(landingHtml, /href="\/privacy"/); assert.match(landingHtml, /href="\/terms"/);
     assert.equal(landing.headers.get("location"), null);
     checks++;
+    const registration = await request("/auth/sign-up");
+    assert.equal(registration.status, 200);
+    const registrationHtml = await registration.text();
+    assert.match(registrationHtml, /Sign up with Google/); assert.match(registrationHtml, /Sign up with GitHub/); checks++;
     for (const pathname of ["/dashboard", "/playground/alice-project", "/settings"]) {
       redirected(await request(pathname), origin, "/auth/sign-in");
     }
     for (const [pathname, options] of [
       ["/api/template/alice-project", {}],
       ["/api/account/export", {}],
+      ["/api/account/link/github", { method: "POST", headers: { Origin: origin } }],
       ["/api/ai/generate", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }],
       ["/api/auth-unrelated", {}],
     ]) {

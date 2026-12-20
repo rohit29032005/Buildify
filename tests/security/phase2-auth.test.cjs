@@ -82,14 +82,14 @@ test("a disabled identity and a provider linked to another active session are re
   const f = identityFixture([{ ...user("alice"), disabled: true }, user("bob")], [{ ...account(), userId: "alice" }]);
   assert.equal(await f.policy.authorizeOAuthSignIn({ user: user("oauth"), account: account() }), false);
   f.users.get("alice").disabled = false;
-  assert.equal(await f.policy.authorizeOAuthSignIn({ user: user("oauth"), account: account(), sessionUserId: "bob" }), false);
+  assert.equal(await f.policy.authorizeOAuthSignIn({ user: user("oauth"), account: account(), sessionUserId: "bob" }), "/auth/sign-in?error=AccountLinkConflict");
 });
 
 test("linking requires a valid explicit intent for the authenticated owner", async () => {
   const f = identityFixture([user("alice")]);
   const input = { user: user("oauth", "another-verified@example.test"), account: account("github"), profile: { email_verified: true }, sessionUserId: "alice" };
-  assert.equal(await f.policy.authorizeOAuthSignIn(input), "/auth/sign-in?error=OAuthAccountNotLinked");
-  assert.equal(await f.policy.authorizeOAuthSignIn({ ...input, linkIntent: null }), false);
+  assert.equal(await f.policy.authorizeOAuthSignIn(input), "/auth/sign-in?error=AccountLinkRequired");
+  assert.equal(await f.policy.authorizeOAuthSignIn({ ...input, linkIntent: null }), "/auth/sign-in?error=AccountLinkExpired");
   assert.equal(await f.policy.authorizeOAuthSignIn({ ...input, linkIntent: { userId: "bob", sessionVersion: 0 } }), false);
   assert.equal(f.accounts.size, 0);
   assert.equal(await f.policy.authorizeOAuthSignIn({ ...input, linkIntent: { userId: "alice", sessionVersion: 0 } }), true);
@@ -99,7 +99,7 @@ test("linking requires a valid explicit intent for the authenticated owner", asy
 test("explicit linking cannot merge an email already owned by a different account", async () => {
   const f = identityFixture([user("alice"), user("bob")]);
   const result = await f.policy.authorizeOAuthSignIn({ user: user("oauth", "bob@example.test"), account: account("github"), profile: { email_verified: true }, sessionUserId: "alice", linkIntent: { userId: "alice", sessionVersion: 0 } });
-  assert.equal(result, "/auth/sign-in?error=OAuthAccountNotLinked");
+  assert.equal(result, "/auth/sign-in?error=AccountLinkConflict");
   assert.equal(f.accounts.size, 0);
 });
 

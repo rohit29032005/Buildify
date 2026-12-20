@@ -14,13 +14,8 @@ const { auth } = NextAuth(authConfig);
 const protectedMiddleware: NextMiddleware = auth((req) => {
   const { nextUrl } = req;
   const isLoggedIn = isAuthenticatedSession(req.auth);
-  const isApiAuthRoute =
-    nextUrl.pathname === apiAuthPrefix ||
-    nextUrl.pathname.startsWith(`${apiAuthPrefix}/`);
   const isPublicRoute = publicRoutes.includes(nextUrl.pathname);
   const isAuthRoute = authRoutes.includes(nextUrl.pathname);
-
-  if (isApiAuthRoute) return null;
 
   // Only the server can check whether an encrypted JWT has been revoked.
   // Always allow the sign-in page so an obsolete cookie cannot cause a loop.
@@ -40,6 +35,9 @@ const protectedMiddleware: NextMiddleware = auth((req) => {
 // database is unavailable. The exception is deliberately exact, not a prefix.
 export default function middleware(req: NextRequest, event: NextFetchEvent) {
   if (req.nextUrl.pathname === "/api/health/live" || req.nextUrl.pathname === "/api/health/ready") return NextResponse.next();
+  // Auth.js owns its OAuth/session cookies. Entering the auth middleware first
+  // would refresh those cookies before the callback can consume its own request.
+  if (req.nextUrl.pathname === apiAuthPrefix || req.nextUrl.pathname.startsWith(`${apiAuthPrefix}/`)) return NextResponse.next();
   return protectedMiddleware(req, event);
 }
 

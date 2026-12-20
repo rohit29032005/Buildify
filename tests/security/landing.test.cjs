@@ -10,7 +10,7 @@ test("only the exact homepage and existing public routes bypass sign-in", () => 
     "next/server": { NextResponse: { next: () => null } },
     "./auth.config": { default: {} },
   })("middleware.ts").default;
-  for (const route of ["/", "/privacy", "/terms", "/help", "/auth/sign-in"]) {
+  for (const route of ["/", "/privacy", "/terms", "/help", "/auth/sign-in", "/auth/sign-up"]) {
     assert.equal(middleware({ nextUrl: new URL("https://synthetic.invalid" + route) }), null);
   }
   for (const route of ["/dashboard", "/settings", "/playground/private-project", "/help/private"]) {
@@ -46,6 +46,7 @@ test("the public landing renders both sign-in choices without invoking either pr
   assert.match(html, /<h1[^>]*>Less setup/);
   assert.match(html, /Continue with Google/); assert.match(html, /Continue with GitHub/);
   assert.match(html, /href="\/auth\/sign-in"/);
+  assert.match(html, /href="\/auth\/sign-up"/);
   assert.match(html, /href="\/privacy"/); assert.match(html, /href="\/terms"/);
   assert.match(html, /3D graphics by/); assert.match(html, /href="https:\/\/icons8\.com\/"/);
   assert.match(html, /id="main-content"/);

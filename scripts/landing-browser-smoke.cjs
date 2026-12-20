@@ -41,7 +41,7 @@ async function main() {
         assert.deepEqual(state.buttons, ["Continue with GitHub", "Continue with Google"]); count++;
         assert.equal(state.overflow, false, "no horizontal overflow at " + width); count++;
         assert.deepEqual(state.errors, [], "no hydration/runtime errors at " + width); count++;
-        for (const link of ["/auth/sign-in", "/help", "/privacy", "/terms"]) assert.ok(state.links.includes(link)); count++;
+        for (const link of ["/auth/sign-in", "/auth/sign-up", "/help", "/privacy", "/terms"]) assert.ok(state.links.includes(link)); count++;
         await fs.mkdir(path.resolve(__dirname, "../validation-results"), { recursive: true });
         const screenshot = await page.send("Page.captureScreenshot", { format: "png", captureBeyondViewport: false });
         await fs.writeFile(path.resolve(__dirname, "../validation-results/landing-" + width + ".png"), Buffer.from(screenshot.data, "base64"));
@@ -57,6 +57,12 @@ async function main() {
       const dark = await page.send("Page.captureScreenshot", { format: "png" }); await fs.writeFile(path.resolve(__dirname, "../validation-results/landing-dark.png"), Buffer.from(dark.data, "base64"));
       await evaluate("document.querySelector('a[href=\"/auth/sign-in\"]').click()");
       await until("location.pathname==='/auth/sign-in' && document.body.textContent.includes('Sign in with google') && document.body.textContent.includes('Sign in with github')", "explicit Log in link opens the existing sign-in page"); count++;
+      await evaluate("document.querySelector('a[href=\"/auth/sign-up\"]').click()");
+      await until("location.pathname==='/auth/sign-up' && document.body.textContent.includes('Sign up with Google') && document.body.textContent.includes('Sign up with GitHub')", "sign-in links to registration with both providers"); count++;
+      assert.ok(await evaluate("!document.querySelector('input[type=password]') && document.querySelectorAll('h1').length===1"), "provider registration does not ask for a separate password"); count++;
+      assert.equal(await evaluate("document.documentElement.scrollWidth>innerWidth+1"), false, "registration remains inside the viewport"); count++;
+      await evaluate("document.querySelector('a[href=\"/auth/sign-in\"]').click()");
+      await until("location.pathname==='/auth/sign-in' && document.body.textContent.includes('Sign in with github')", "registration returns to the existing sign-in flow"); count++;
       console.log(`Passed ${count} real browser public landing/layout/theme/navigation checks in an isolated profile.`);
     } finally {
       page?.close(); if (browser) { await browser.send("Browser.close").catch(() => {}); browser.close(); }
